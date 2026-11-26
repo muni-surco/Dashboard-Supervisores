@@ -345,6 +345,10 @@ body.sb-collapsed:has(.sb:hover) .nav-label { display: inline; }
 .mapa { height: 360px; border-radius: var(--rmd); overflow: hidden; position: relative; z-index: 0; }
 .mapa .leaflet-container { font-family: inherit; }
 .mapa-riesgo { height: 300px; border-radius: var(--rmd); overflow: hidden; position: relative; z-index: 0; }
+.card-map-heat { display: flex; flex-direction: column; }
+.card-map-heat #mapa-riesgo { flex: 1 1 auto; height: auto; min-height: 300px; }
+.heat-count-icon { background: transparent; border: 0; }
+.heat-count-badge { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; box-sizing: border-box; border: 1px solid rgba(255,255,255,.9); border-radius: 999px; box-shadow: 0 1px 3px rgba(0,0,0,.35); color: #fff; font-size: 9px; font-weight: 800; text-shadow: 0 1px 2px rgba(0,0,0,.8); white-space: nowrap; }
 .heat-legend { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); font-size: var(--txs); color: var(--g5); }
 .heat-gradient { flex: 1; max-width: 220px; height: 8px; border-radius: var(--rfull); background: linear-gradient(90deg, var(--cs), var(--ca), var(--cd), #B71C1C); }
 .punto-delito { position:relative;width:24px;height:34px;color:var(--pd-c);filter:drop-shadow(0 2px 4px rgba(0,0,0,.35)); }

@@ -134,14 +134,14 @@
         </div>
       </div>
 
-      <div class="grid-2 mb14" style="align-items:start;">
+      <div class="grid-2 mb14">
         <div class="card">
           <div class="card-title">Top Zonas Críticas — Delitos con Coordenadas</div>
           <div style="overflow-x:auto;"><table class="tbl" id="tbl-zonas-riesgo"></table></div>
         </div>
-        <div class="card">
+        <div class="card card-map-heat">
           <div class="card-title">Mapa de Calor — Zonas Críticas</div>
-          <div id="mapa-riesgo" class="mapa" style="height:300px;"></div>
+          <div id="mapa-riesgo" class="mapa"></div>
           <div id="leyenda-riesgo-calor" class="heat-legend" style="display:none;">
             <span>Menor densidad</span><span class="heat-gradient"></span><span>Mayor densidad</span>
           </div>
@@ -181,6 +181,31 @@
             <div class="mv" id="s-coordinacion">—</div>
             <div class="ms">casos registrados</div>
           </div>
+        </div>
+      </div>
+
+      <div class="panel-sec">Histórico mensual</div>
+      <p style="font-size:var(--txs);color:var(--g5);margin:0 0 var(--s3);">
+        Valores según el rango de fechas, sector y turno seleccionados. La respuesta se expresa como promedio en minutos.
+      </p>
+      <div class="grid-2 mb14">
+        <div class="card">
+          <div class="card-title">Delitos</div>
+          <div class="chart-wrap" style="height:260px;"><div id="chartHistDelitos" style="width:100%;height:100%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Tiempo promedio de respuesta (min)</div>
+          <div class="chart-wrap" style="height:260px;"><div id="chartHistRespuesta" style="width:100%;height:100%"></div></div>
+        </div>
+      </div>
+      <div class="grid-2 mb14">
+        <div class="card">
+          <div class="card-title">Patrullaje integrado</div>
+          <div class="chart-wrap" style="height:260px;"><div id="chartHistPatrullaje" style="width:100%;height:100%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Capacitaciones</div>
+          <div class="chart-wrap" style="height:260px;"><div id="chartHistCapacitaciones" style="width:100%;height:100%"></div></div>
         </div>
       </div>
     </div>
@@ -333,6 +358,9 @@
   </div>
 </div>
 
+<script>
+var QUADRANTS_GEOJSON_DATA = <?!= quadrantsGeoJson ?>;
+</script>
 <?!= include('Script'); ?>
 </body>
 </html>

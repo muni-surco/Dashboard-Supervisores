@@ -2,11 +2,31 @@ const SUPABASE_URL = 'https://iotxurynamixapftjwze.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlvdHh1cnluYW1peGFwZnRqd3plIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNTc1MDYsImV4cCI6MjA5NzgzMzUwNn0.-SDfDO5vrebHnc7B2E77tbnl5nKnpM2ub2pBoSQGPOQ';
 
 function doGet(e) {
-  return HtmlService.createTemplateFromFile('Index')
-      .evaluate()
+  var template = HtmlService.createTemplateFromFile('Index');
+  template.quadrantsGeoJson = getQuadrantsGeoJSONForClient();
+  return template.evaluate()
       .setTitle('Dashboard C4 · Evaluación Jefes y Supervisores · MSS')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
       .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function getQuadrantsGeoJSONForClient() {
+  var geojson = JSON.parse(QUADRANTS_GEOJSON);
+  return JSON.stringify({
+    type: geojson.type,
+    features: geojson.features.map(function(feature) {
+      var description = feature.properties.description.value;
+      var sectorMatch = description.match(/<td>SECTOR<\/td>\s*<td>([^<]+)<\/td>/i);
+      if (!sectorMatch) throw new Error('No se pudo identificar el sector del cuadrante ' + feature.properties.name);
+      var sector = sectorMatch[1].trim().toUpperCase();
+      if (sector === '9A' || sector === '9B') sector = '9';
+      return {
+        type: feature.type,
+        geometry: feature.geometry,
+        properties: { name: feature.properties.name, sector: sector }
+      };
+    })
+  });
 }
 
 function include(filename) {
