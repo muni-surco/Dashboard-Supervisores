@@ -1,5 +1,5 @@
 -- Requiere ejecutar primero mv_dashboard.sql (MV incidencias_diaria, incidencias_tipos_diaria, incidencias_subclas_diaria)
--- La firma cambió (nueva columna "subclas") → requiere DROP FUNCTION. Luego: NOTIFY pgrst, 'reload schema';
+-- La firma cambió (nuevos campos de los 6 indicadores) → requiere DROP FUNCTION. Luego: NOTIFY pgrst, 'reload schema';
 DROP FUNCTION IF EXISTS public.get_dashboard_sectors(date,date,text);
 CREATE OR REPLACE FUNCTION public.get_dashboard_sectors(
   p_fecha_inicio DATE DEFAULT NULL,
@@ -12,6 +12,7 @@ RETURNS TABLE (
   "sector_display" TEXT,
   "initials" TEXT,
   "incTotal" BIGINT,
+  "incDelictivas" BIGINT,
   "tasaResp" NUMERIC,
   "comisarias" TEXT[],
   "franjas" JSONB,
@@ -21,9 +22,15 @@ RETURNS TABLE (
   "subclasFranjas" JSONB,
   "robosFrustrados" BIGINT,
   "operativosCount" BIGINT,
+  "operativosConjuntos" BIGINT,
+  "operativosConjuntosFranjas" JSONB,
   "coordVecinales" BIGINT,
   "capturas" BIGINT,
-  "patrullajeCount" BIGINT
+  "patrullajeCount" BIGINT,
+  "patrullajeIntegrado" BIGINT,
+  "patrullajeIntegradoComisarias" JSONB,
+  "coordinacionCapacitaciones" BIGINT,
+  "capacitacionesDetalle" JSONB
 )
 LANGUAGE plpgsql
 AS $$
@@ -34,14 +41,21 @@ BEGIN
       d.sector,
       d.franja,
       d.inc_total,
+      d.inc_delictivas,
       d.tasa_resp,
       d.n_tasa,
       d.comisarias,
       d.robos_frustrados,
       d.operativos,
+      d.operativos_conjuntos,
       d.coord_vecinales,
       d.capturas,
-      d.patrullaje
+      d.patrullaje,
+      d.patrullaje_integrado,
+      d.coordinacion_capacitaciones,
+      d.cap_vecinos,
+      d.cap_escolares,
+      d.cap_vigilantes
     FROM public.incidencias_diaria d
     WHERE
       (p_fecha_inicio IS NULL OR d.fecha >= p_fecha_inicio) AND
@@ -82,6 +96,7 @@ BEGIN
     SELECT
       d.sector,
       SUM(d.inc_total)::BIGINT AS inc_total,
+      SUM(d.inc_delictivas)::BIGINT AS inc_delictivas,
       CASE WHEN SUM(d.n_tasa) = 0 THEN 0 ELSE SUM(d.tasa_resp * d.n_tasa) / SUM(d.n_tasa) END AS tasa_resp,
       SUM(d.inc_total) FILTER (WHERE d.franja = '0006') AS f0006,
       SUM(d.inc_total) FILTER (WHERE d.franja = '0612') AS f0612,
@@ -89,11 +104,53 @@ BEGIN
       SUM(d.inc_total) FILTER (WHERE d.franja = '1824') AS f1824,
       SUM(d.robos_frustrados)::BIGINT AS robos_frustrados,
       SUM(d.operativos)::BIGINT AS operativos,
+      SUM(d.operativos_conjuntos)::BIGINT AS operativos_conjuntos,
       SUM(d.coord_vecinales)::BIGINT AS coord_vecinales,
       SUM(d.capturas)::BIGINT AS capturas,
-      SUM(d.patrullaje)::BIGINT AS patrullaje
+      SUM(d.patrullaje)::BIGINT AS patrullaje,
+      SUM(d.patrullaje_integrado)::BIGINT AS patrullaje_integrado,
+      SUM(d.coordinacion_capacitaciones)::BIGINT AS coordinacion_capacitaciones,
+      SUM(d.cap_vecinos)::BIGINT AS cap_vecinos,
+      SUM(d.cap_escolares)::BIGINT AS cap_escolares,
+      SUM(d.cap_vigilantes)::BIGINT AS cap_vigilantes
     FROM filt d
     GROUP BY d.sector
+  ),
+  ocFran AS (
+    SELECT
+      d.sector,
+      SUM(d.operativos_conjuntos) FILTER (WHERE d.franja = '0612') AS o0612,
+      SUM(d.operativos_conjuntos) FILTER (WHERE d.franja = '1218') AS o1218,
+      SUM(d.operativos_conjuntos) FILTER (WHERE d.franja = '1824') AS o1824
+    FROM public.incidencias_diaria d
+    WHERE
+      (p_fecha_inicio IS NULL OR d.fecha >= p_fecha_inicio) AND
+      (p_fecha_fin IS NULL OR d.fecha <= p_fecha_fin)
+    GROUP BY d.sector
+  ),
+  patInt AS (
+    SELECT
+      d.sector,
+      d.subtipo AS comisaria,
+      SUM(d.cnt) AS cnt
+    FROM public.incidencias_tipos_diaria d
+    WHERE
+      UPPER(BTRIM(d.tipo)) = 'PATRULLAJE INTEGRADO PNP'
+      AND (p_fecha_inicio IS NULL OR d.fecha >= p_fecha_inicio)
+      AND (p_fecha_fin IS NULL OR d.fecha <= p_fecha_fin)
+      AND (p_turno_filter IS NULL OR p_turno_filter = '' OR d.franja = (
+        CASE p_turno_filter
+          WHEN 'manana' THEN '0612'
+          WHEN 'tarde' THEN '1218'
+          WHEN 'noche' THEN '1824'
+          ELSE NULL
+        END))
+    GROUP BY d.sector, d.subtipo
+  ),
+  patIntCom AS (
+    SELECT sector, JSONB_OBJECT_AGG(comisaria, cnt) AS comisarias
+    FROM patInt
+    GROUP BY sector
   ),
   comis AS (
     SELECT
@@ -197,6 +254,7 @@ BEGIN
     'Sector ' || ja.sector AS sector_display,
     UPPER(SUBSTRING(ja.nombre FROM 1 FOR 1) || COALESCE(SUBSTRING(ja.nombre FROM POSITION(' ' IN ja.nombre) + 1 FOR 1), '')) AS initials,
     COALESCE(a.inc_total, 0) AS incTotal,
+    COALESCE(a.inc_delictivas, 0) AS incDelictivas,
     COALESCE(a.tasa_resp, 0) AS tasaResp,
     COALESCE(c.comisarias, '{}'::TEXT[]) AS comisarias,
     JSONB_BUILD_ARRAY(
@@ -214,13 +272,29 @@ BEGIN
     COALESCE(tsfa.subclas_franjas, '{}'::JSONB) AS subclasFranjas,
     COALESCE(a.robos_frustrados, 0) AS robosFrustrados,
     COALESCE(a.operativos, 0) AS operativosCount,
+    COALESCE(a.operativos_conjuntos, 0) AS operativosConjuntos,
+    JSONB_BUILD_ARRAY(
+      JSONB_BUILD_OBJECT('l', 'Mañana', 'v', COALESCE(oc.o0612, 0)),
+      JSONB_BUILD_OBJECT('l', 'Tarde', 'v', COALESCE(oc.o1218, 0)),
+      JSONB_BUILD_OBJECT('l', 'Noche', 'v', COALESCE(oc.o1824, 0))
+    ) AS operativosConjuntosFranjas,
     COALESCE(a.coord_vecinales, 0) AS coordVecinales,
     COALESCE(a.capturas, 0) AS capturas,
-    COALESCE(a.patrullaje, 0) AS patrullajeCount
+    COALESCE(a.patrullaje, 0) AS patrullajeCount,
+    COALESCE(a.patrullaje_integrado, 0) AS patrullajeIntegrado,
+    COALESCE(pic.comisarias, '{}'::JSONB) AS patrullajeIntegradoComisarias,
+    COALESCE(a.coordinacion_capacitaciones, 0) AS coordinacionCapacitaciones,
+    JSONB_BUILD_OBJECT(
+      'vecinos', COALESCE(a.cap_vecinos, 0),
+      'escolares', COALESCE(a.cap_escolares, 0),
+      'vigilantes', COALESCE(a.cap_vigilantes, 0)
+    ) AS capacitacionesDetalle
   FROM public.jefes_area ja
   LEFT JOIN agg a ON a.sector = ja.sector
   LEFT JOIN fran f ON f.sector = ja.sector
   LEFT JOIN franD fd ON fd.sector = ja.sector
+  LEFT JOIN ocFran oc ON oc.sector = ja.sector
+  LEFT JOIN patIntCom pic ON pic.sector = ja.sector
   LEFT JOIN comis c ON c.sector = ja.sector
   LEFT JOIN top10 t ON t.sector = ja.sector
   LEFT JOIN top10_sub t2 ON t2.sector = ja.sector

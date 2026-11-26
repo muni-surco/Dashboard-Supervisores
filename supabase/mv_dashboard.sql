@@ -18,14 +18,40 @@ SELECT
     ELSE '0006'
   END AS franja,
   COUNT(*) AS inc_total,
+  COUNT(*) FILTER (WHERE LOWER(BTRIM(i.sub_clasificacion)) = 'delitos') AS inc_delictivas,
   COALESCE(AVG(i.time_minimo) FILTER (WHERE i.time_minimo > 0 AND LOWER(BTRIM(i.sub_clasificacion)) = 'delitos')::NUMERIC, 0) AS tasa_resp,
   COUNT(*) FILTER (WHERE i.time_minimo > 0 AND LOWER(BTRIM(i.sub_clasificacion)) = 'delitos') AS n_tasa,
   COALESCE(ARRAY_AGG(DISTINCT i.cia) FILTER (WHERE i.cia IS NOT NULL AND i.cia != ''), '{}'::TEXT[]) AS comisarias,
   COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%robo frustrado%') AS robos_frustrados,
   COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%operativo%') AS operativos,
+  COUNT(*) FILTER (
+    WHERE LOWER(i.tipo) LIKE '%operativo%'
+      AND UPPER(BTRIM(i.subtipo)) IN (
+        'CONJUNTO PNP (EXTRAORDINARIO)',
+        'CONJUNTO PNP (CIA-INTEGRADO)',
+        'RONDAS MIXTAS (MUNICIPIO, VECINOS, PNP)'
+      )
+  ) AS operativos_conjuntos,
   COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%coordinacion%') AS coord_vecinales,
   COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%captura%') AS capturas,
-  COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%patrullaje%') AS patrullaje
+  COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%patrullaje%') AS patrullaje,
+  COUNT(*) FILTER (WHERE UPPER(BTRIM(i.tipo)) = 'PATRULLAJE INTEGRADO PNP') AS patrullaje_integrado,
+  COUNT(*) FILTER (
+    WHERE UPPER(BTRIM(i.tipo)) = 'COORDINACION VECINAL'
+      AND UPPER(BTRIM(i.subtipo)) IN ('CAPACITACIONES VECINOS', 'CAPACITACION ESCOLARES', 'CAPACITACIONES VIGILANTES')
+  ) AS coordinacion_capacitaciones,
+  COUNT(*) FILTER (
+    WHERE UPPER(BTRIM(i.tipo)) = 'COORDINACION VECINAL'
+      AND UPPER(BTRIM(i.subtipo)) = 'CAPACITACIONES VECINOS'
+  ) AS cap_vecinos,
+  COUNT(*) FILTER (
+    WHERE UPPER(BTRIM(i.tipo)) = 'COORDINACION VECINAL'
+      AND UPPER(BTRIM(i.subtipo)) = 'CAPACITACION ESCOLARES'
+  ) AS cap_escolares,
+  COUNT(*) FILTER (
+    WHERE UPPER(BTRIM(i.tipo)) = 'COORDINACION VECINAL'
+      AND UPPER(BTRIM(i.subtipo)) = 'CAPACITACIONES VIGILANTES'
+  ) AS cap_vigilantes
 FROM public.incidencias i
 GROUP BY 1, 2, 3;
 

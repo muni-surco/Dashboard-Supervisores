@@ -294,6 +294,7 @@ body.sb-collapsed:has(.sb:hover) .nav-label { display: inline; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-bottom: var(--s3); }
 .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--s3); margin-bottom: var(--s3); }
 .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: var(--s3); margin-bottom: var(--s3); }
+.grid-5 { display: grid; grid-template-columns: repeat(5,1fr); gap: var(--s3); margin-bottom: var(--s3); }
 .chart-wrap { position: relative; width: 100%; }
 .chart-wrap svg, .chart-wrap .apexcharts-canvas { max-width: 100%; }
 .mb14 { margin-bottom: var(--s3); }
@@ -309,15 +310,15 @@ body.sb-collapsed:has(.sb:hover) .nav-label { display: inline; }
 
 /* ── RESPONSIVE ── */
 @media (max-width: 1300px){
-  .kpi-row { grid-template-columns: repeat(4, 1fr); }
+  .kpi-row { grid-template-columns: repeat(4, 1fr) !important; }
   .sup-card-group { grid-template-columns: repeat(3, 1fr); }
 }
 @media (max-width: 1000px){
-  .kpi-row { grid-template-columns: repeat(2, 1fr); }
+  .kpi-row { grid-template-columns: repeat(2, 1fr) !important; }
   .sup-card-group { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px){
-  .kpi-row, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr !important; }
+  .kpi-row, .grid-2, .grid-3, .grid-4, .grid-5 { grid-template-columns: 1fr !important; }
   .sup-card-group { grid-template-columns: 1fr !important; }
   .topbar-title { flex-wrap: wrap; }
   .topbar-filters { gap: var(--s2); }
@@ -343,6 +344,9 @@ body.sb-collapsed:has(.sb:hover) .nav-label { display: inline; }
 }
 .mapa { height: 360px; border-radius: var(--rmd); overflow: hidden; position: relative; z-index: 0; }
 .mapa .leaflet-container { font-family: inherit; }
+.mapa-riesgo { height: 300px; border-radius: var(--rmd); overflow: hidden; position: relative; z-index: 0; }
+.heat-legend { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); font-size: var(--txs); color: var(--g5); }
+.heat-gradient { flex: 1; max-width: 220px; height: 8px; border-radius: var(--rfull); background: linear-gradient(90deg, var(--cs), var(--ca), var(--cd), #B71C1C); }
 .punto-delito { position:relative;width:24px;height:34px;color:var(--pd-c);filter:drop-shadow(0 2px 4px rgba(0,0,0,.35)); }
 .punto-delito .pin-icon { position:absolute;top:3px;left:0;right:0;height:20px;display:flex;align-items:center;justify-content:center;color:var(--pd-c); }
 

@@ -8,6 +8,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chivo:ital,wght@0,300;0,400;0,600;0,700;0,900;1,400&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <link rel="stylesheet" href="styles.css">
@@ -55,6 +58,10 @@
     <i data-lucide="git-compare" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
     Comparativa
   </div>
+  <div class="nav-item" onclick="showPanel('metas',this)">
+    <i data-lucide="target" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
+    Metas e Indicadores
+  </div>
 </aside>
 
 <!-- MAIN -->
@@ -91,6 +98,7 @@
     <!-- ━━━━ RESUMEN ━━━━ -->
     <div class="section-panel active" id="panel-resumen">
       <div id="sel-info-box"></div>
+      <div id="sup-info-box"></div>
       <div class="kpi-row" id="kpi-row"></div>
       <div class="grid-2">
         <div class="card">
@@ -130,9 +138,11 @@
         <h2>Seguridad Ciudadana</h2>
         <p>Incidencias delictivas, robos frustrados y nivel de inseguridad</p>
       </div>
-      <div class="grid-3 mb14">
+      <div class="grid-5 mb14">
         <div class="mm"><div class="ml">Incidencias Delictivas</div><div class="mv" id="s-incidentes">—</div><div class="ms" id="s-inc-var">vs. mes anterior</div></div>
         <div class="mm"><div class="ml">Robos frustrados</div><div class="mv" id="s-frustrados">—</div><div class="ms">este mes</div></div>
+        <div class="mm"><div class="ml">Patrullaje integrado</div><div class="mv" id="s-patrullaje-integrado">—</div><div class="ms">casos registrados</div></div>
+        <div class="mm"><div class="ml">Coord. Vecinal (capacit.)</div><div class="mv" id="s-coordinacion">—</div><div class="ms">casos registrados</div></div>
         <div class="mm"><div class="ml">Nivel de Inseguridad</div><div class="mv" id="s-inseguridad">—</div><div class="ms">índice compuesto</div></div>
       </div>
       <div class="grid-2">
@@ -165,6 +175,19 @@
           <div class="mm"><div class="ml">Índice delictivo</div><div class="mv" id="s-factor-inc">—</div><div class="ms">incidencias / mes</div></div>
           <div class="mm"><div class="ml">Cobertura de patrullaje</div><div class="mv" id="s-rutas">—</div><div class="ms">% del plan</div></div>
           <div class="mm"><div class="ml">Tasa de respuesta</div><div class="mv" id="s-factor-resp">—</div><div class="ms">minutos promedio</div></div>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-top:12px;align-items:start;">
+        <div class="card">
+          <div class="card-title">Top Zonas Críticas — Delitos con Coordenadas</div>
+          <div style="overflow-x:auto;"><table class="tbl" id="tbl-zonas-riesgo"></table></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Mapa de Calor — Zonas Críticas</div>
+          <div id="mapa-riesgo" class="mapa-riesgo" style="height:300px;"></div>
+          <div id="leyenda-riesgo" class="heat-legend" style="display:none;">
+            <span>Menor densidad</span><span class="heat-gradient"></span><span>Mayor densidad</span>
+          </div>
         </div>
       </div>
     </div>
@@ -228,6 +251,30 @@
             <div class="chart-wrap" style="height:280px;"><canvas id="chartCompResp"></canvas></div>
           </div>
         </div>
+        <div class="grid-2 mb14">
+          <div class="card">
+            <div class="card-title">Coordinación Vecinal — Capacitaciones</div>
+            <div class="chart-wrap" style="height:280px;"><canvas id="chartCompCoord"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-title">Patrullaje Integrado</div>
+            <div class="chart-wrap" style="height:280px;"><canvas id="chartCompPatrInt"></canvas></div>
+          </div>
+        </div>
+        <div class="grid-2 mb14">
+          <div class="card">
+            <div class="card-title">Operativos Conjuntos con PNP</div>
+            <div class="chart-wrap" style="height:280px;"><canvas id="chartCompOpConj"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-title">Delitos vs. Operativos Conjuntos por Turno</div>
+            <div class="chart-wrap" style="height:280px;"><canvas id="chartCompOpFranja"></canvas></div>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom: var(--s3);">
+          <div class="card-title">Patrullaje Integrado por Comisaría</div>
+          <div class="chart-wrap" style="height:280px;"><canvas id="chartCompComisarias"></canvas></div>
+        </div>
         <div class="card" style="margin-bottom: var(--s3);">
           <div class="card-title">Tipos de Delito por Sector</div>
           <div class="chart-wrap" style="height:320px;"><canvas id="chartCompTipos"></canvas></div>
@@ -261,6 +308,27 @@
             <table class="tbl" id="tbl-comp-supervisores"></table>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- ━━━━ METAS E INDICADORES ━━━━ -->
+    <div class="section-panel" id="panel-metas">
+      <div class="section-header">
+        <h2>Metas e Indicadores C4</h2>
+        <p>Ejecución por sector frente a las metas institucionales registradas</p>
+      </div>
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-title">Período de evaluación
+          <select id="selPeriodoMetas" class="tb-select" style="margin-left:10px;" onchange="loadMetas()">
+            <option value="2026">2026</option>
+            <option value="general">General</option>
+          </select>
+        </div>
+        <p style="font-size:11px;color:var(--g5);">Si no hay meta registrada, la celda muestra «Sin meta» y el semáforo usa la comparación relativa entre sectores.</p>
+      </div>
+      <div class="card">
+        <div class="card-title">Cumplimiento de los 6 Indicadores</div>
+        <div style="overflow-x:auto;"><table class="tbl" id="tbl-metas"></table></div>
       </div>
     </div>
 
