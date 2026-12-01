@@ -220,6 +220,7 @@ function updateDash(){
   renderPersonal(s,sup);
   renderComparativa();
   renderMetas();
+  renderNuevasVistas();
 }
 
 function renderSelInfo(s){
@@ -1292,6 +1293,227 @@ function renderComparativa(){
   }
 }
 
+function renderNuevasVistas(){
+  var requiredIds=[
+    'vista-inc-total','vista-inc-frustrados','vista-inc-capturas',
+    'vista-cap-coordinacion','vista-cap-total','vista-cap-cobertura',
+    'vista-op-total','vista-op-patrullaje','vista-op-serenazgo-sf',
+    'vista-op-patrullaje-integrado','vista-op-patrullaje-extraordinario',
+    'chartVistaTiposDelito','chartVistaTurnoDelitos','chartVistaCapturas','vistaCapChart',
+    'vistaOperativosChart','vistaSerenazgoSFChart','vistaPatrullajeIntegradoChart',
+    'vistaPatrullajeExtraChart','vistaPatrullajeIntegradoComisariaChart',
+    'vistaPatrullajeExtraComisariaChart','chartVistaHistDelitos',
+    'chartVistaHistCapacitaciones','chartVistaHistPatrullaje'
+  ];
+  var missingIds=requiredIds.filter(function(id){return !document.getElementById(id);});
+  if(missingIds.length){
+    var error='Index.html y Script.html no coinciden. Faltan elementos: '+missingIds.join(', ')+'. Publica ambos archivos en la misma versión de Apps Script.';
+    console.error(error);
+    showToast(error);
+    return;
+  }
+
+  var s=getSectorData();
+  var sectores=s?[s]:SECTORES;
+  var incTotal=sectores.reduce(function(a,x){ return a+(x.incDelictivas||0); },0);
+  var frustrados=sectores.reduce(function(a,x){ return a+(x.robosFrustrados||0); },0);
+  var capturas=sectores.reduce(function(a,x){ return a+(x.capturas||0); },0);
+  var operativos=sectores.reduce(function(a,x){ return a+(x.operativosCount||0); },0);
+  var patrullaje=sectores.reduce(function(a,x){ return a+(x.patrullajeCount||0); },0);
+  var serenazgoSinFronteras=sectores.reduce(function(a,x){ return a+(x.serenazgoSinFronteras||0); },0);
+  var patrullajeIntegrado=sectores.reduce(function(a,x){ return a+(x.patrullajeIntegrado||0); },0);
+  var patrullajeExtraordinario=sectores.reduce(function(a,x){ return a+(x.patrullajeExtraordinario||0); },0);
+  var coordinacion=sectores.reduce(function(a,x){ return a+(x.coordinacionCapacitaciones||0); },0);
+
+  document.getElementById('vista-inc-total').textContent=formatNum(incTotal);
+  document.getElementById('vista-inc-frustrados').textContent=formatNum(frustrados);
+  document.getElementById('vista-inc-capturas').textContent=formatNum(capturas);
+  document.getElementById('vista-cap-coordinacion').textContent=formatNum(sectores.reduce(function(a,x){return a+(x.coordVecinales||0);},0));
+  document.getElementById('vista-cap-total').textContent=formatNum(coordinacion);
+  document.getElementById('vista-cap-cobertura').textContent=sectores.length?formatNum(Math.round(sectores.length/SECTORES.length*100))+'%':'—';
+  document.getElementById('vista-op-total').textContent=formatNum(operativos);
+  document.getElementById('vista-op-patrullaje').textContent=formatNum(patrullaje);
+  document.getElementById('vista-op-serenazgo-sf').textContent=formatNum(serenazgoSinFronteras);
+  document.getElementById('vista-op-patrullaje-integrado').textContent=formatNum(patrullajeIntegrado);
+  document.getElementById('vista-op-patrullaje-extraordinario').textContent=formatNum(patrullajeExtraordinario);
+
+  var tipos={};
+  sectores.forEach(function(x){
+    Object.keys(x.tiposDelito||{}).forEach(function(k){ tipos[k]=(tipos[k]||0)+(x.tiposDelito[k]||0); });
+  });
+  var tipoEntries=Object.keys(tipos).map(function(k){return [k,tipos[k]];}).sort(function(a,b){return b[1]-a[1];}).slice(0,10);
+  destroyChart('vistaTiposDelito');
+  var chartTipos=getChart('vistaTiposDelito',document.getElementById('chartVistaTiposDelito'));
+  chartTipos.setOption({
+    textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+    tooltip:{trigger:'item',valueFormatter:function(v){return formatNum(v);}},
+    legend:{bottom:0,type:'scroll',textStyle:{fontSize:10}},
+    series:[{type:'pie',radius:['38%','72%'],data:tipoEntries.map(function(e,i){return {name:e[0],value:e[1],itemStyle:{color:PALETA[i%PALETA.length]}};})}]
+  });
+
+  var franjas=s&&s.franjas?s.franjas:(SECTORES[0]?SECTORES[0].franjas.map(function(f,i){return {l:f.l,v:SECTORES.reduce(function(a,x){return a+(x.franjas[i]?x.franjas[i].v:0);},0)};}):[]);
+  destroyChart('vistaTurnoDelitos');
+  var chartTurnos=getChart('vistaTurnoDelitos',document.getElementById('chartVistaTurnoDelitos'));
+  chartTurnos.setOption({
+    textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'}},
+    grid:{left:12,right:16,top:10,bottom:8,containLabel:true},
+    xAxis:{type:'category',data:franjas.map(function(f){return f.l;})},
+    yAxis:{type:'value'},
+    series:[{type:'bar',barMaxWidth:70,itemStyle:{borderRadius:[5,5,0,0]},data:franjas.map(function(f,i){return {value:f.v,itemStyle:{color:(f.c||PALETA[i%PALETA.length])}};})}]
+  });
+
+  destroyChart('vistaCapturas');
+  var chartCapturas=getChart('vistaCapturas',document.getElementById('chartVistaCapturas'));
+  chartCapturas.setOption({
+    textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return formatNum(v)+' casos';}},
+    grid:{left:12,right:16,top:12,bottom:18,containLabel:true},
+    xAxis:{type:'category',data:sectores.map(function(x){return x.id;}),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
+    yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11}},
+    series:[{
+      name:'Capturas',
+      type:'bar',
+      barMaxWidth:42,
+      itemStyle:{borderRadius:[4,4,0,0],color:DS.primary},
+      label:{show:true,position:'top',formatter:function(p){return formatNum(p.value);},fontSize:10,color:DS.g7},
+      data:sectores.map(function(x){return x.capturas||0;})
+    }]
+  });
+
+  destroyChart('vistaCapChart');
+  var chartCapacitaciones=getChart('vistaCapChart',document.getElementById('vistaCapChart'));
+  chartCapacitaciones.setOption({
+    textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return formatNum(v)+' casos';}},
+    legend:{show:false},
+    grid:{left:12,right:16,top:12,bottom:18,containLabel:true},
+    xAxis:{type:'category',data:sectores.map(function(x){return x.id;}),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
+    yAxis:{type:'value',splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11}},
+    series:[{
+      name:'Capacitaciones',
+      type:'bar',
+      barMaxWidth:42,
+      itemStyle:{borderRadius:[4,4,0,0],color:DS.secondary},
+      label:{show:true,position:'top',formatter:function(p){return formatNum(p.value);},fontSize:10,color:DS.g7},
+      data:sectores.map(function(x){return x.coordinacionCapacitaciones||0;})
+    }]
+  });
+
+  var chartOperativosTotal=getChart('vistaOperativosChart',document.getElementById('vistaOperativosChart'));
+  chartOperativosTotal.setOption({
+    textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return formatNum(v)+' casos';}},
+    grid:{left:12,right:16,top:12,bottom:18,containLabel:true},
+    xAxis:{type:'category',data:sectores.map(function(x){return x.id;}),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
+    yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11}},
+    series:[{
+      name:'Operativos',
+      type:'bar',
+      barMaxWidth:42,
+      itemStyle:{borderRadius:[4,4,0,0],color:DS.primary},
+      label:{show:true,position:'top',formatter:function(p){return formatNum(p.value);},fontSize:10,color:DS.g7},
+      data:sectores.map(function(x){return x.operativosCount||0;})
+    }]
+  });
+
+  var chartSerenazgoSF=getChart('vistaSerenazgoSFChart',document.getElementById('vistaSerenazgoSFChart'));
+  chartSerenazgoSF.setOption({
+    textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return formatNum(v)+' casos';}},
+    grid:{left:12,right:16,top:12,bottom:18,containLabel:true},
+    xAxis:{type:'category',data:sectores.map(function(x){return x.id;}),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
+    yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11}},
+    series:[{
+      name:'Serenazgo sin Fronteras',
+      type:'bar',
+      barMaxWidth:42,
+      itemStyle:{borderRadius:[4,4,0,0],color:DS.secondary},
+      label:{show:true,position:'top',formatter:function(p){return formatNum(p.value);},fontSize:10,color:DS.g7},
+      data:sectores.map(function(x){return x.serenazgoSinFronteras||0;})
+    }]
+  });
+
+  var chartPatrullajeIntegrado=getChart('vistaPatrullajeIntegradoChart',document.getElementById('vistaPatrullajeIntegradoChart'));
+  chartPatrullajeIntegrado.setOption({
+    textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return formatNum(v)+' casos';}},
+    grid:{left:12,right:16,top:12,bottom:18,containLabel:true},
+    xAxis:{type:'category',data:sectores.map(function(x){return x.id;}),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
+    yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11}},
+    series:[{
+      name:'Patrullaje Integrado',
+      type:'bar',
+      barMaxWidth:42,
+      itemStyle:{borderRadius:[4,4,0,0],color:DS.accent},
+      label:{show:true,position:'top',formatter:function(p){return formatNum(p.value);},fontSize:10,color:DS.g7},
+      data:sectores.map(function(x){return x.patrullajeIntegrado||0;})
+    }]
+  });
+
+  var chartPatrullajeExtra=getChart('vistaPatrullajeExtraChart',document.getElementById('vistaPatrullajeExtraChart'));
+  chartPatrullajeExtra.setOption({
+    textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return formatNum(v)+' casos';}},
+    grid:{left:12,right:16,top:12,bottom:18,containLabel:true},
+    xAxis:{type:'category',data:sectores.map(function(x){return x.id;}),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
+    yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11}},
+    series:[{
+      name:'Patrullaje Extraordinario',
+      type:'bar',
+      barMaxWidth:42,
+      itemStyle:{borderRadius:[4,4,0,0],color:DS.accent},
+      label:{show:true,position:'top',formatter:function(p){return formatNum(p.value);},fontSize:10,color:DS.g7},
+      data:sectores.map(function(x){return x.patrullajeExtraordinario||0;})
+    }]
+  });
+
+  function agregarComisarias(propiedad){
+    var totales={};
+    sectores.forEach(function(x){
+      Object.keys(x[propiedad]||{}).forEach(function(comisaria){
+        totales[comisaria]=(totales[comisaria]||0)+Number(x[propiedad][comisaria]||0);
+      });
+    });
+    return Object.keys(totales).map(function(comisaria){
+      return [comisaria,totales[comisaria]];
+    }).sort(function(a,b){return b[1]-a[1];});
+  }
+  function renderPatrullajeComisaria(chartId,propiedad,nombre){
+    var entradas=agregarComisarias(propiedad);
+    var chart=getChart(chartId,document.getElementById(chartId));
+    chart.clear();
+    chart.setOption({
+      textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+      tooltip:{trigger:'item',formatter:function(p){return p.name+'<br>'+nombre+': '+formatNum(p.value)+' casos ('+p.percent+'%)';}},
+      legend:{type:'scroll',orient:'vertical',right:'2%',left:'auto',top:'middle',bottom:'auto',width:'43%',
+        itemWidth:9,itemHeight:9,itemGap:8,textStyle:{fontSize:9,color:DS.g7},
+        formatter:function(name){
+          var entrada=entradas.find(function(e){return e[0]===name;});
+          return name+' · '+formatNum(entrada?entrada[1]:0);
+        }
+      },
+      series:[{
+        name:nombre,
+        type:'pie',
+        radius:['35%','60%'],
+        center:['28%','50%'],
+        avoidLabelOverlap:true,
+        itemStyle:{borderColor:'#fff',borderWidth:2,borderRadius:3},
+        label:{show:false},
+        data:entradas.map(function(e,i){return {name:e[0],value:e[1],itemStyle:{color:SECTOR_COLORS[i%SECTOR_COLORS.length]}};})
+      }]
+    });
+  }
+  renderPatrullajeComisaria('vistaPatrullajeIntegradoComisariaChart','patrullajeIntegradoComisarias','Patrullaje Integrado');
+  renderPatrullajeComisaria('vistaPatrullajeExtraComisariaChart','patrullajeExtraordinarioComisarias','Patrullaje Extraordinario');
+
+  renderMonthlyHistoryChart('vistaHistDelitos','chartVistaHistDelitos','Delitos','delitos',DS.danger,'casos');
+  renderMonthlyHistoryChart('vistaHistCapacitaciones','chartVistaHistCapacitaciones','Capacitaciones','capacitaciones',DS.secondary,'casos');
+  renderMonthlyHistoryChart('vistaHistPatrullaje','chartVistaHistPatrullaje','Patrullajes (total)','patrullaje',DS.primary,'casos');
+  setTimeout(resizeCharts,50);
+}
+
 function showPanel(id,el){
   document.querySelectorAll('.section-panel').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
@@ -1300,6 +1522,19 @@ function showPanel(id,el){
   var esComp = id==='comparativa';
   document.getElementById('btn-sector-selector').classList.toggle('hidden', esComp);
   document.getElementById('selSup').classList.toggle('hidden', esComp);
+  if(id==='incidencias'||id==='capacitaciones'||id==='operativos')renderNuevasVistas();
+  if(id==='incidencias'){
+    applySubclas();
+    renderZonasRiesgo();
+    renderMap(getSectorData());
+    renderMapaRiesgoCalor();
+    if(mapInstance)mapInstance.invalidateSize();
+    if(mapaRiesgoInstance)mapaRiesgoInstance.invalidateSize();
+    setTimeout(function(){
+      if(mapInstance)mapInstance.invalidateSize();
+      if(mapaRiesgoInstance)mapaRiesgoInstance.invalidateSize();
+    },50);
+  }
   if(id==='dashboard'){
     renderMap(getSectorData());
     if(mapInstance)mapInstance.invalidateSize();
@@ -1372,11 +1607,14 @@ function finishLoad(sectoresData, supRows, fStart, fEnd, ubicaciones){
     operativosCount: s.operativosCount,
     operativosConjuntos: s.operativosConjuntos || 0,
     operativosConjuntosFranjas: s.operativosConjuntosFranjas || [],
+    patrullajeExtraordinario: s.patrullajeExtraordinario || 0,
+    serenazgoSinFronteras: s.serenazgoSinFronteras || 0,
     coordVecinales: s.coordVecinales,
     capturas: s.capturas,
     patrullajeCount: s.patrullajeCount,
     patrullajeIntegrado: s.patrullajeIntegrado || 0,
     patrullajeIntegradoComisarias: s.patrullajeIntegradoComisarias || {},
+    patrullajeExtraordinarioComisarias: s.patrullajeExtraordinarioComisarias || {},
     coordinacionCapacitaciones: s.coordinacionCapacitaciones || 0,
     capacitacionesDetalle: s.capacitacionesDetalle || {},
     supervisores: [], // Will be filled by buildSupervisores

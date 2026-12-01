@@ -46,6 +46,18 @@
     <i data-lucide="shield" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
     Seguridad Ciudadana
   </div>
+  <div class="nav-item" onclick="showPanel('incidencias',this)">
+    <i data-lucide="shield-alert" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
+    Incidencias Delictivas
+  </div>
+  <div class="nav-item" onclick="showPanel('operativos',this)">
+    <i data-lucide="car-front" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
+    Patrullajes y Operativos
+  </div>
+  <div class="nav-item" onclick="showPanel('capacitaciones',this)">
+    <i data-lucide="graduation-cap" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
+    Capacitaciones
+  </div>
   <div class="nav-item" onclick="showPanel('personal',this)">
     <i data-lucide="users" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
     Supervisores
@@ -57,10 +69,6 @@
   <div class="nav-item" onclick="showPanel('comparativa',this)">
     <i data-lucide="git-compare" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
     Comparativa
-  </div>
-  <div class="nav-item" onclick="showPanel('metas',this)">
-    <i data-lucide="target" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
-    Metas e Indicadores
   </div>
 </aside>
 
@@ -177,6 +185,24 @@
           <div class="mm"><div class="ml">Tasa de respuesta</div><div class="mv" id="s-factor-resp">—</div><div class="ms">minutos promedio</div></div>
         </div>
       </div>
+    </div>
+
+
+    <!-- ━━━━ INCIDENCIAS DELICTIVAS ━━━━ -->
+    <div class="section-panel" id="panel-incidencias">
+      <div class="section-header">
+        <h2>Incidencias Delictivas</h2>
+        <p>Delitos, robos frustrados y capturas</p>
+      </div>
+      <div class="grid-3 mb14">
+        <div class="mm"><div class="ml">Incidencias Delictivas</div><div class="mv" id="vista-inc-total">—</div></div>
+        <div class="mm"><div class="ml">Robos Frustrados</div><div class="mv" id="vista-inc-frustrados">—</div></div>
+        <div class="mm"><div class="ml">Capturas</div><div class="mv" id="vista-inc-capturas">—</div></div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="card-title">Tipos de Delito</div><div class="chart-wrap" style="height:280px;"><canvas id="vistaIncTipo"></canvas></div></div>
+        <div class="card"><div class="card-title">Delitos por Turno</div><div class="chart-wrap" style="height:280px;"><canvas id="vistaIncTurno"></canvas></div></div>
+      </div>
       <div class="grid-2" style="margin-top:12px;align-items:start;">
         <div class="card">
           <div class="card-title">Top Zonas Críticas — Delitos con Coordenadas</div>
@@ -190,8 +216,57 @@
           </div>
         </div>
       </div>
+      <div class="card" style="margin-top:12px;">
+        <div class="card-title">Capturas por Sector</div>
+        <div class="chart-wrap" style="height:280px;"><canvas id="vistaIncCapturas"></canvas></div>
+      </div>
     </div>
 
+    <!-- ━━━━ CAPACITACIONES ━━━━ -->
+    <div class="section-panel" id="panel-capacitaciones">
+      <div class="section-header">
+        <h2>Capacitaciones</h2>
+        <p>Coordinación vecinal y actividades registradas</p>
+      </div>
+      <div class="grid-2 mb14">
+        <div class="mm"><div class="ml">Coordinaciones Vecinales</div><div class="mv" id="vista-cap-coordinacion">—</div></div>
+        <div class="mm"><div class="ml">Capacitaciones</div><div class="mv" id="vista-cap-total">—</div></div>
+      </div>
+      <div class="card"><div class="card-title">Capacitaciones por Sector</div><div class="chart-wrap" style="height:280px;"><canvas id="vistaCapChart"></canvas></div></div>
+    </div>
+
+    <!-- ━━━━ OPERATIVOS Y PATRULLAJES ━━━━ -->
+    <div class="section-panel" id="panel-operativos">
+      <div class="section-header">
+        <h2>Patrullajes y Operativos</h2>
+        <p>Serenazgo sin Fronteras, Operativos y Patrullajes por modalidad</p>
+      </div>
+      <div class="grid-3 mb14">
+        <div class="mm"><div class="ml">Serenazgo sin Fronteras (incluido en Operativos)</div><div class="mv" id="vista-op-serenazgo-sf">—</div></div>
+        <div class="mm"><div class="ml">Operativos (total)</div><div class="mv" id="vista-op-total">—</div></div>
+        <div class="mm"><div class="ml">Patrullajes (total)</div><div class="mv" id="vista-op-patrullaje">—</div><div class="ms">incluye Individualizado PNP y Conjunto PNP extraordinario</div></div>
+      </div>
+      <div class="grid-2 mb14">
+        <div class="mm"><div class="ml">Patrullaje Integrado</div><div class="mv" id="vista-op-patrullaje-integrado">—</div></div>
+        <div class="mm"><div class="ml">Patrullaje Extraordinario</div><div class="mv" id="vista-op-patrullaje-extraordinario">—</div></div>
+      </div>
+      <div class="card mb14">
+        <div class="card-title">Histórico mensual de Patrullajes (incluye integrados y extraordinarios)</div>
+        <div class="chart-wrap" style="height:320px;"><canvas id="vistaOpHistPatrullaje"></canvas></div>
+      </div>
+      <div class="grid-2 mb14">
+        <div class="card"><div class="card-title">Operativos por sector (incluye Serenazgo sin Fronteras y Conjunto PNP extraordinario)</div><div class="chart-wrap" style="height:320px;"><canvas id="vistaOperativosChart"></canvas></div></div>
+        <div class="card"><div class="card-title">Serenazgo sin Fronteras por sector (subconjunto de Operativos)</div><div class="chart-wrap" style="height:320px;"><canvas id="vistaSerenazgoSFChart"></canvas></div></div>
+      </div>
+      <div class="grid-2 mb14">
+        <div class="card"><div class="card-title">Patrullaje Integrado por sector</div><div class="chart-wrap" style="height:320px;"><canvas id="vistaPatrullajeIntegradoChart"></canvas></div></div>
+        <div class="card"><div class="card-title">Patrullaje Extraordinario por sector (incluye Individualizado PNP y Conjunto PNP)</div><div class="chart-wrap" style="height:320px;"><canvas id="vistaPatrullajeExtraChart"></canvas></div></div>
+      </div>
+      <div class="grid-2 mb14">
+        <div class="card"><div class="card-title">Patrullaje Integrado por Comisaría</div><div class="chart-wrap" style="height:320px;"><canvas id="vistaPatrullajeIntegradoComisariaChart"></canvas></div></div>
+        <div class="card"><div class="card-title">Patrullaje Extraordinario por Comisaría</div><div class="chart-wrap" style="height:320px;"><canvas id="vistaPatrullajeExtraComisariaChart"></canvas></div></div>
+      </div>
+    </div>
 
     <!-- ━━━━ RANKING ━━━━ -->
     <div class="section-panel" id="panel-ranking">

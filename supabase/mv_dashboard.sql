@@ -26,6 +26,10 @@ SELECT
   COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%operativo%') AS operativos,
   COUNT(*) FILTER (
     WHERE LOWER(i.tipo) LIKE '%operativo%'
+      AND UPPER(BTRIM(i.subtipo)) = 'SERENAZGO SIN FRONTERAS'
+  ) AS serenazgo_sin_fronteras,
+  COUNT(*) FILTER (
+    WHERE LOWER(i.tipo) LIKE '%operativo%'
       AND UPPER(BTRIM(i.subtipo)) IN (
         'CONJUNTO PNP (EXTRAORDINARIO)',
         'CONJUNTO PNP (CIA-INTEGRADO)',
@@ -34,8 +38,25 @@ SELECT
   ) AS operativos_conjuntos,
   COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%coordinacion%') AS coord_vecinales,
   COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%captura%') AS capturas,
-  COUNT(*) FILTER (WHERE LOWER(i.tipo) LIKE '%patrullaje%') AS patrullaje,
+  COUNT(*) FILTER (
+    WHERE (
+        LOWER(i.tipo) LIKE '%patrullaje%'
+        AND LOWER(i.tipo) NOT LIKE '%operativo%'
+      ) OR (
+        LOWER(i.tipo) LIKE '%operativo%'
+        AND UPPER(BTRIM(i.subtipo)) = 'CONJUNTO PNP (EXTRAORDINARIO)'
+      )
+  ) AS patrullaje,
   COUNT(*) FILTER (WHERE UPPER(BTRIM(i.tipo)) = 'PATRULLAJE INTEGRADO PNP') AS patrullaje_integrado,
+  COUNT(*) FILTER (
+    WHERE (
+      UPPER(BTRIM(i.tipo)) = 'PATRULLAJE INDIVIDUALIZADO PNP'
+      AND UPPER(BTRIM(i.subtipo)) = 'EXTRAORDINARIO'
+    ) OR (
+      LOWER(i.tipo) LIKE '%operativo%'
+      AND UPPER(BTRIM(i.subtipo)) = 'CONJUNTO PNP (EXTRAORDINARIO)'
+    )
+  ) AS patrullaje_extraordinario,
   COUNT(*) FILTER (
     WHERE UPPER(BTRIM(i.tipo)) = 'COORDINACION VECINAL'
       AND UPPER(BTRIM(i.subtipo)) IN ('CAPACITACIONES VECINOS', 'CAPACITACION ESCOLARES', 'CAPACITACIONES VIGILANTES')
@@ -57,7 +78,7 @@ GROUP BY 1, 2, 3;
 
 CREATE INDEX idx_diaria_sector_fecha ON public.incidencias_diaria (sector, fecha);
 
--- MV 2: Tipos de delito por (sector, fecha, franja, tipo, subtipo) para top-5
+-- MV 2: Desglose por (sector, fecha, franja, tipo, subtipo, comisaria)
 CREATE MATERIALIZED VIEW public.incidencias_tipos_diaria AS
 SELECT
   CASE UPPER(i.sector) WHEN '9A' THEN '9' WHEN '9B' THEN '9' ELSE UPPER(i.sector) END AS sector,
@@ -70,9 +91,10 @@ SELECT
   END AS franja,
   COALESCE(NULLIF(BTRIM(i.tipo), ''), 'Sin tipo') AS tipo,
   COALESCE(BTRIM(i.subtipo), '') AS subtipo,
+  COALESCE(NULLIF(BTRIM(i.cia), ''), 'Sin comisaría') AS comisaria,
   COUNT(*) AS cnt
 FROM public.incidencias i
-GROUP BY 1, 2, 3, 4, 5;
+GROUP BY 1, 2, 3, 4, 5, 6;
 
 CREATE INDEX idx_tipos_sector_fecha ON public.incidencias_tipos_diaria (sector, fecha);
 

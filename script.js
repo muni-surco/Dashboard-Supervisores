@@ -273,6 +273,181 @@ function updateDash(){
   renderComparativa();
   renderMetas();
   renderMapaRiesgo();
+  renderNuevasVistas();
+}
+
+function renderNuevasVistas(){
+  if(!SECTORES.length)return;
+  var s=getSectorData();
+  var sectores=s?[s]:SECTORES;
+  var sum=function(k){return sectores.reduce(function(a,x){return a+(Number(x[k])||0);},0);};
+  var setText=function(id,value){var el=document.getElementById(id);if(el)el.textContent=value;};
+
+  setText('vista-inc-total',fmtNum(sum('incDelictivas')));
+  setText('vista-inc-frustrados',fmtNum(sum('robosFrustrados')));
+  setText('vista-inc-capturas',fmtNum(sum('capturas')));
+  setText('vista-cap-coordinacion',fmtNum(sum('coordVecinalesCount')));
+  setText('vista-cap-total',fmtNum(sum('coordinacionCapacitacionesCount')));
+  setText('vista-op-total',fmtNum(sum('operativosCount')));
+  setText('vista-op-patrullaje',fmtNum(sum('patrullajeCount')));
+  setText('vista-op-serenazgo-sf',fmtNum(sum('serenazgoSinFronteras')));
+  setText('vista-op-patrullaje-integrado',fmtNum(sum('patrullajeIntegradoCount')));
+  setText('vista-op-patrullaje-extraordinario',fmtNum(sum('patrullajeExtraordinario')));
+
+  var tipoData=s&&s.tiposDelito?(s.tiposDelito):{};
+  if(!s){
+    tipoData={};
+    SECTORES.forEach(function(x){
+      Object.keys(x.tiposDelito||{}).forEach(function(k){
+        tipoData[k]=(tipoData[k]||0)+(x.tiposDelito[k]||0);
+      });
+    });
+  }
+  destroyChart('vistaIncTipo');
+  charts['vistaIncTipo']=new Chart(document.getElementById('vistaIncTipo'),{
+    type:'doughnut',
+    data:{labels:Object.keys(tipoData),datasets:[{data:Object.values(tipoData),backgroundColor:[DS.primary,DS.success,DS.warning,DS.danger,DS.g5],borderWidth:2,borderColor:'#fff'}]},
+    options:{...chartDefaults(),plugins:{legend:{position:legendPos(),labels:{boxWidth:9,font:{size:10},padding:8}}}}
+  });
+
+  var franjas=s&&s.franjas?s.franjas:(SECTORES[0]?SECTORES[0].franjas.map(function(f,i){
+    return {l:f.l,v:SECTORES.reduce(function(a,x){return a+(x.franjas[i]?x.franjas[i].v:0);},0)};
+  }):[]);
+  var labels=sectores.map(function(x){return x.id;});
+  destroyChart('vistaIncTurno');
+  charts['vistaIncTurno']=new Chart(document.getElementById('vistaIncTurno'),{
+    type:'bar',
+    data:{labels:franjas.map(function(f){return f.l;}),datasets:[{label:'Delitos',data:franjas.map(function(f){return f.v;}),backgroundColor:[DS.primary,DS.success,DS.warning,DS.danger],borderRadius:4}]},
+    options:{...chartDefaults(),plugins:{legend:{display:false}}}
+  });
+
+  destroyChart('vistaIncCapturas');
+  charts['vistaIncCapturas']=new Chart(document.getElementById('vistaIncCapturas'),{
+    type:'bar',
+    data:{labels:labels,datasets:[{label:'Capturas',data:sectores.map(function(x){return x.capturas||0;}),backgroundColor:DS.primary,borderRadius:4}]},
+    options:{...chartDefaults(),plugins:{legend:{display:false}}}
+  });
+
+  destroyChart('vistaCapChart');
+  charts['vistaCapChart']=new Chart(document.getElementById('vistaCapChart'),{
+    type:'bar',
+    data:{labels:labels,datasets:[{label:'Capacitaciones',data:sectores.map(function(x){return x.coordinacionCapacitacionesCount||0;}),backgroundColor:DS.secondary,borderRadius:4}]},
+    options:{...chartDefaults(),plugins:{legend:{display:false}}}
+  });
+
+  destroyChart('vistaOperativosChart');
+  charts['vistaOperativosChart']=new Chart(document.getElementById('vistaOperativosChart'),{
+    type:'bar',
+    data:{labels:labels,datasets:[{label:'Operativos',data:sectores.map(function(x){return x.operativosCount||0;}),backgroundColor:DS.primary,borderRadius:4}]},
+    options:{...chartDefaults(),plugins:{legend:{display:false}}}
+  });
+
+  destroyChart('vistaSerenazgoSFChart');
+  charts['vistaSerenazgoSFChart']=new Chart(document.getElementById('vistaSerenazgoSFChart'),{
+    type:'bar',
+    data:{labels:labels,datasets:[{label:'Serenazgo sin Fronteras',data:sectores.map(function(x){return x.serenazgoSinFronteras||0;}),backgroundColor:DS.secondary,borderRadius:4}]},
+    options:{...chartDefaults(),plugins:{legend:{display:false}}}
+  });
+
+  destroyChart('vistaPatrullajeIntegradoChart');
+  charts['vistaPatrullajeIntegradoChart']=new Chart(document.getElementById('vistaPatrullajeIntegradoChart'),{
+    type:'bar',
+    data:{labels:labels,datasets:[{label:'Patrullaje Integrado',data:sectores.map(function(x){return x.patrullajeIntegradoCount||0;}),backgroundColor:DS.accent,borderRadius:4}]},
+    options:{...chartDefaults(),plugins:{legend:{display:false}}}
+  });
+
+  destroyChart('vistaPatrullajeExtraChart');
+  charts['vistaPatrullajeExtraChart']=new Chart(document.getElementById('vistaPatrullajeExtraChart'),{
+    type:'bar',
+    data:{labels:labels,datasets:[{label:'Patrullaje Extraordinario',data:sectores.map(function(x){return x.patrullajeExtraordinario||0;}),backgroundColor:DS.primary,borderRadius:4}]},
+    options:{...chartDefaults(),plugins:{legend:{display:false}}}
+  });
+
+  function agregarComisarias(propiedad){
+    var totales={};
+    sectores.forEach(function(x){
+      Object.keys(x[propiedad]||{}).forEach(function(comisaria){
+        totales[comisaria]=(totales[comisaria]||0)+Number(x[propiedad][comisaria]||0);
+      });
+    });
+    return Object.keys(totales).map(function(comisaria){
+      return [comisaria,totales[comisaria]];
+    }).sort(function(a,b){return b[1]-a[1];});
+  }
+  function renderPatrullajeComisaria(chartId,propiedad,nombre){
+    var entradas=agregarComisarias(propiedad);
+    destroyChart(chartId);
+    charts[chartId]=new Chart(document.getElementById(chartId),{
+      type:'doughnut',
+      data:{labels:entradas.map(function(e){return e[0];}),datasets:[{
+        label:nombre,
+        data:entradas.map(function(e){return e[1];}),
+        backgroundColor:entradas.map(function(e,i){return SECTOR_COLORS[i%SECTOR_COLORS.length];}),
+        borderColor:'#fff',
+        borderWidth:2
+      }]},
+      options:{...chartDefaults(),
+        plugins:{legend:{display:true,position:'right',labels:{
+          boxWidth:9,font:{size:9},padding:8,
+          generateLabels:function(chart){
+            return Chart.overrides.doughnut.plugins.legend.labels.generateLabels(chart).map(function(item){
+              return {...item,text:item.text+' · '+fmtNum(chart.data.datasets[0].data[item.index])};
+            });
+          }
+        }}}
+      }
+    });
+  }
+  renderPatrullajeComisaria('vistaPatrullajeIntegradoComisariaChart','patrullajeIntegradoComisarias','Patrullaje Integrado');
+  renderPatrullajeComisaria('vistaPatrullajeExtraComisariaChart','patrullajeExtraordinarioComisarias','Patrullaje Extraordinario');
+
+  renderPatrullajeMensual();
+}
+
+function renderPatrullajeMensual(){
+  var fStart=document.getElementById('fechaInicio').value;
+  var fEnd=document.getElementById('fechaFin').value;
+  var turno=document.getElementById('selTurno').value;
+  var sector=getSectorData();
+  var mensual={};
+
+  CACHED_INCIDENCIAS.forEach(function(row){
+    if(sector&&normalizarSector(row.sector)!==sector.id)return;
+    if(turno&&clasificarTurno(row.turno)!==turno)return;
+    var tipo=String(row.tipo||'').toLowerCase();
+    var subtipo=String(row.subtipo||'').trim().toUpperCase();
+    var esExtraordinarioOperativo=tipo.indexOf('operativo')!==-1&&subtipo==='CONJUNTO PNP (EXTRAORDINARIO)';
+    if(!esExtraordinarioOperativo&&(tipo.indexOf('patrullaje')===-1||tipo.indexOf('operativo')!==-1))return;
+    var fecha=String(row.fecha_apertura||'').slice(0,10);
+    if(!fecha||isNaN(new Date(fecha+'T00:00:00').getTime()))return;
+    if(fStart&&fecha<fStart)return;
+    if(fEnd&&fecha>fEnd)return;
+    var mes=fecha.slice(0,7);
+    mensual[mes]=(mensual[mes]||0)+1;
+  });
+
+  var meses=Object.keys(mensual).sort();
+  if(fStart&&fEnd){
+    meses=[];
+    var inicio=new Date(fStart.slice(0,7)+'-01T00:00:00');
+    var fin=new Date(fEnd.slice(0,7)+'-01T00:00:00');
+    while(inicio<=fin){
+      meses.push(inicio.getFullYear()+'-'+String(inicio.getMonth()+1).padStart(2,'0'));
+      inicio.setMonth(inicio.getMonth()+1);
+    }
+  }
+  destroyChart('vistaOpHistPatrullaje');
+  charts['vistaOpHistPatrullaje']=new Chart(document.getElementById('vistaOpHistPatrullaje'),{
+    type:'line',
+    data:{
+      labels:meses.map(function(mes){
+        var partes=mes.split('-');
+        return new Date(Number(partes[0]),Number(partes[1])-1,1).toLocaleDateString('es-PE',{month:'short',year:'2-digit'});
+      }),
+      datasets:[{label:'Patrullajes (total)',data:meses.map(function(mes){return mensual[mes]||0;}),borderColor:DS.primary,backgroundColor:DS.primary+'22',fill:true,tension:0,borderWidth:2}]
+    },
+    options:{...chartDefaults(),plugins:{legend:{display:false}}}
+  });
 }
 
 function renderSelInfo(s){
@@ -887,6 +1062,12 @@ function showPanel(id,el){
   el.classList.add('active');
   if(id==='comparativa')renderComparativa();
   if(id==='metas')renderMetas();
+  if(id==='incidencias'||id==='capacitaciones'||id==='operativos')renderNuevasVistas();
+  if(id==='incidencias'){
+    if(mapaRiesgoInstance)mapaRiesgoInstance.invalidateSize();
+    renderZonasRiesgo();
+    renderMapaRiesgo();
+  }
   if(id==='seguridad'){
     if(mapaRiesgoInstance)mapaRiesgoInstance.invalidateSize();
     renderMapaRiesgo();
@@ -933,7 +1114,8 @@ function processIncidencias(incidencias, jefesConfig, turnoFilter, fStart, fEnd)
       responseTimes:[],robosFrustrados:0,operativosCount:0,incDelictivas:0,
       operativosConjuntos:0,operativosConjuntosFranjas:{M:0,T:0,N:0,O:0},delitosFranjas:{M:0,T:0,N:0,O:0},
       coordVecinalesCount:0,capturasCount:0,patrullajeCount:0,patrullajeIntegradoCount:0,
-      patrullajeIntegradoComisarias:{},coordinacionCapacitacionesCount:0,
+      patrullajeExtraordinarioCount:0,serenazgoSinFronterasCount:0,
+      patrullajeIntegradoComisarias:{},patrullajeExtraordinarioComisarias:{},coordinacionCapacitacionesCount:0,
       capacitacionesDetalle:{vecinos:0,escolares:0,vigilantes:0}};
   });
 
@@ -959,19 +1141,30 @@ function processIncidencias(incidencias, jefesConfig, turnoFilter, fStart, fEnd)
     var subtipo=String(row.subtipo||'').trim().toUpperCase();
     var tipoU=String(tipo).trim().toUpperCase();
     var franjaKey=clasificarFranja(row.turno)==='06–12h'?'M':clasificarFranja(row.turno)==='12–18h'?'T':clasificarFranja(row.turno)==='18–24h'?'N':'O';
-    s.crimeTypes[tipo]=(s.crimeTypes[tipo]||0)+1;
 
     if(String(row.sub_clasificacion||'').toLowerCase().trim()==='delitos'){
       s.incDelictivas++;
       s.delitosFranjas[franjaKey]++;
+      var tipoDelito=subtipo?tipo+' - '+subtipo:tipo;
+      s.crimeTypes[tipoDelito]=(s.crimeTypes[tipoDelito]||0)+1;
     }
 
     var subT=clasificarTipo(tipo);
     if(subT)s[subT]++;
+    var esExtraordinarioOperativo=tipoU.indexOf("OPERATIVO")!==-1&&subtipo==="CONJUNTO PNP (EXTRAORDINARIO)";
+    var comisaria=String(row.cia||'').trim()||'Sin comisaría';
+    if(tipoU.indexOf("OPERATIVO")!==-1&&subtipo==="SERENAZGO SIN FRONTERAS")s.serenazgoSinFronterasCount++;
+    if(esExtraordinarioOperativo){
+      s.patrullajeCount++;
+      s.patrullajeExtraordinarioCount++;
+      s.patrullajeExtraordinarioComisarias[comisaria]=(s.patrullajeExtraordinarioComisarias[comisaria]||0)+1;
+    }else if(tipoU==="PATRULLAJE INDIVIDUALIZADO PNP"&&subtipo==="EXTRAORDINARIO"){
+      s.patrullajeExtraordinarioCount++;
+      s.patrullajeExtraordinarioComisarias[comisaria]=(s.patrullajeExtraordinarioComisarias[comisaria]||0)+1;
+    }
     if(tipoU==="PATRULLAJE INTEGRADO PNP"){
       s.patrullajeIntegradoCount++;
-      var comis=subtipo||"Sin comisaría";
-      s.patrullajeIntegradoComisarias[comis]=(s.patrullajeIntegradoComisarias[comis]||0)+1;
+      s.patrullajeIntegradoComisarias[comisaria]=(s.patrullajeIntegradoComisarias[comisaria]||0)+1;
     }
     if(tipoU.indexOf("OPERATIVO")!==-1 &&
        ["CONJUNTO PNP (EXTRAORDINARIO)","CONJUNTO PNP (CIA-INTEGRADO)","RONDAS MIXTAS (MUNICIPIO, VECINOS, PNP)"].indexOf(subtipo)!==-1){
@@ -1022,8 +1215,11 @@ function processIncidencias(incidencias, jefesConfig, turnoFilter, fStart, fEnd)
       ],
       coordVecinales:s.coordVecinalesCount,
       capturas:s.capturasCount,patrullajeCount:s.patrullajeCount,
+      patrullajeExtraordinario:s.patrullajeExtraordinarioCount,
+      serenazgoSinFronteras:s.serenazgoSinFronterasCount,
       patrullajeIntegradoCount:s.patrullajeIntegradoCount,
       patrullajeIntegradoComisarias:s.patrullajeIntegradoComisarias,
+      patrullajeExtraordinarioComisarias:s.patrullajeExtraordinarioComisarias,
       coordinacionCapacitacionesCount:s.coordinacionCapacitacionesCount,
       capacitacionesDetalle:s.capacitacionesDetalle,
       supervisores:[],rendimiento:[]

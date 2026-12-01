@@ -1,5 +1,5 @@
 -- Requiere ejecutar primero mv_dashboard.sql (MV incidencias_diaria, incidencias_tipos_diaria, incidencias_subclas_diaria)
--- La firma cambió (nuevos campos de los 6 indicadores) → requiere DROP FUNCTION. Luego: NOTIFY pgrst, 'reload schema';
+-- Incluye Serenazgo sin Fronteras y desgloses por comisaria de Patrullaje Integrado y Extraordinario; requiere DROP FUNCTION. Luego: NOTIFY pgrst, 'reload schema';
 DROP FUNCTION IF EXISTS public.get_dashboard_sectors(date,date,text);
 CREATE OR REPLACE FUNCTION public.get_dashboard_sectors(
   p_fecha_inicio DATE DEFAULT NULL,
@@ -22,13 +22,16 @@ RETURNS TABLE (
   "subclasFranjas" JSONB,
   "robosFrustrados" BIGINT,
   "operativosCount" BIGINT,
+  "serenazgoSinFronteras" BIGINT,
   "operativosConjuntos" BIGINT,
   "operativosConjuntosFranjas" JSONB,
   "coordVecinales" BIGINT,
   "capturas" BIGINT,
   "patrullajeCount" BIGINT,
   "patrullajeIntegrado" BIGINT,
+  "patrullajeExtraordinario" BIGINT,
   "patrullajeIntegradoComisarias" JSONB,
+  "patrullajeExtraordinarioComisarias" JSONB,
   "coordinacionCapacitaciones" BIGINT,
   "capacitacionesDetalle" JSONB
 )
@@ -47,11 +50,13 @@ BEGIN
       d.comisarias,
       d.robos_frustrados,
       d.operativos,
+      d.serenazgo_sin_fronteras,
       d.operativos_conjuntos,
       d.coord_vecinales,
       d.capturas,
       d.patrullaje,
       d.patrullaje_integrado,
+      d.patrullaje_extraordinario,
       d.coordinacion_capacitaciones,
       d.cap_vecinos,
       d.cap_escolares,
@@ -104,11 +109,13 @@ BEGIN
       SUM(d.inc_total) FILTER (WHERE d.franja = '1824') AS f1824,
       SUM(d.robos_frustrados)::BIGINT AS robos_frustrados,
       SUM(d.operativos)::BIGINT AS operativos,
+      SUM(d.serenazgo_sin_fronteras)::BIGINT AS serenazgo_sin_fronteras,
       SUM(d.operativos_conjuntos)::BIGINT AS operativos_conjuntos,
       SUM(d.coord_vecinales)::BIGINT AS coord_vecinales,
       SUM(d.capturas)::BIGINT AS capturas,
       SUM(d.patrullaje)::BIGINT AS patrullaje,
       SUM(d.patrullaje_integrado)::BIGINT AS patrullaje_integrado,
+      SUM(d.patrullaje_extraordinario)::BIGINT AS patrullaje_extraordinario,
       SUM(d.coordinacion_capacitaciones)::BIGINT AS coordinacion_capacitaciones,
       SUM(d.cap_vecinos)::BIGINT AS cap_vecinos,
       SUM(d.cap_escolares)::BIGINT AS cap_escolares,
@@ -131,7 +138,7 @@ BEGIN
   patInt AS (
     SELECT
       d.sector,
-      d.subtipo AS comisaria,
+      d.comisaria,
       SUM(d.cnt) AS cnt
     FROM public.incidencias_tipos_diaria d
     WHERE
@@ -145,11 +152,43 @@ BEGIN
           WHEN 'noche' THEN '1824'
           ELSE NULL
         END))
-    GROUP BY d.sector, d.subtipo
+    GROUP BY d.sector, d.comisaria
   ),
   patIntCom AS (
     SELECT sector, JSONB_OBJECT_AGG(comisaria, cnt) AS comisarias
     FROM patInt
+    GROUP BY sector
+  ),
+  patExtra AS (
+    SELECT
+      d.sector,
+      d.comisaria,
+      SUM(d.cnt) AS cnt
+    FROM public.incidencias_tipos_diaria d
+    WHERE
+      (
+        (
+          UPPER(BTRIM(d.tipo)) = 'PATRULLAJE INDIVIDUALIZADO PNP'
+          AND UPPER(BTRIM(d.subtipo)) = 'EXTRAORDINARIO'
+        ) OR (
+          LOWER(d.tipo) LIKE '%operativo%'
+          AND UPPER(BTRIM(d.subtipo)) = 'CONJUNTO PNP (EXTRAORDINARIO)'
+        )
+      )
+      AND (p_fecha_inicio IS NULL OR d.fecha >= p_fecha_inicio)
+      AND (p_fecha_fin IS NULL OR d.fecha <= p_fecha_fin)
+      AND (p_turno_filter IS NULL OR p_turno_filter = '' OR d.franja = (
+        CASE p_turno_filter
+          WHEN 'manana' THEN '0612'
+          WHEN 'tarde' THEN '1218'
+          WHEN 'noche' THEN '1824'
+          ELSE NULL
+        END))
+    GROUP BY d.sector, d.comisaria
+  ),
+  patExtraCom AS (
+    SELECT sector, JSONB_OBJECT_AGG(comisaria, cnt) AS comisarias
+    FROM patExtra
     GROUP BY sector
   ),
   comis AS (
@@ -162,9 +201,9 @@ BEGIN
   t AS (
     SELECT
       d.sector,
-      CASE WHEN d.subtipo = '' THEN d.tipo ELSE d.tipo || ' - ' || d.subtipo END AS tipo,
+      d.tipo,
       SUM(d.cnt) AS cnt
-    FROM public.incidencias_tipos_diaria d
+    FROM public.incidencias_subclas_diaria d
     WHERE
       (p_fecha_inicio IS NULL OR d.fecha >= p_fecha_inicio) AND
       (p_fecha_fin IS NULL OR d.fecha <= p_fecha_fin) AND
@@ -175,7 +214,7 @@ BEGIN
           WHEN 'noche' THEN '1824'
           ELSE NULL
         END))
-    GROUP BY d.sector, d.tipo, d.subtipo
+    GROUP BY d.sector, d.tipo
   ),
   ranked AS (
     SELECT sector, tipo, cnt,
@@ -272,6 +311,7 @@ BEGIN
     COALESCE(tsfa.subclas_franjas, '{}'::JSONB) AS subclasFranjas,
     COALESCE(a.robos_frustrados, 0) AS robosFrustrados,
     COALESCE(a.operativos, 0) AS operativosCount,
+    COALESCE(a.serenazgo_sin_fronteras, 0) AS "serenazgoSinFronteras",
     COALESCE(a.operativos_conjuntos, 0) AS operativosConjuntos,
     JSONB_BUILD_ARRAY(
       JSONB_BUILD_OBJECT('l', 'Mañana', 'v', COALESCE(oc.o0612, 0)),
@@ -282,7 +322,9 @@ BEGIN
     COALESCE(a.capturas, 0) AS capturas,
     COALESCE(a.patrullaje, 0) AS patrullajeCount,
     COALESCE(a.patrullaje_integrado, 0) AS patrullajeIntegrado,
+    COALESCE(a.patrullaje_extraordinario, 0) AS "patrullajeExtraordinario",
     COALESCE(pic.comisarias, '{}'::JSONB) AS patrullajeIntegradoComisarias,
+    COALESCE(pec.comisarias, '{}'::JSONB) AS patrullajeExtraordinarioComisarias,
     COALESCE(a.coordinacion_capacitaciones, 0) AS coordinacionCapacitaciones,
     JSONB_BUILD_OBJECT(
       'vecinos', COALESCE(a.cap_vecinos, 0),
@@ -295,6 +337,7 @@ BEGIN
   LEFT JOIN franD fd ON fd.sector = ja.sector
   LEFT JOIN ocFran oc ON oc.sector = ja.sector
   LEFT JOIN patIntCom pic ON pic.sector = ja.sector
+  LEFT JOIN patExtraCom pec ON pec.sector = ja.sector
   LEFT JOIN comis c ON c.sector = ja.sector
   LEFT JOIN top10 t ON t.sector = ja.sector
   LEFT JOIN top10_sub t2 ON t2.sector = ja.sector

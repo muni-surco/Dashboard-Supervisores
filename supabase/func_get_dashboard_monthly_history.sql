@@ -14,7 +14,8 @@ RETURNS TABLE (
   delitos BIGINT,
   tiempo_respuesta_min NUMERIC,
   patrullaje_integrado BIGINT,
-  capacitaciones BIGINT
+  capacitaciones BIGINT,
+  patrullaje BIGINT
 )
 LANGUAGE sql
 AS $$
@@ -26,6 +27,7 @@ AS $$
       d.tasa_resp,
       d.n_tasa,
       d.patrullaje_integrado,
+      d.patrullaje,
       d.coordinacion_capacitaciones
     FROM public.incidencias_diaria d
     WHERE
@@ -59,7 +61,8 @@ AS $$
       SUM(b.inc_delictivas)::BIGINT AS delitos,
       SUM(b.tasa_resp * b.n_tasa) / NULLIF(SUM(b.n_tasa), 0) AS tiempo_respuesta_min,
       SUM(b.patrullaje_integrado)::BIGINT AS patrullaje_integrado,
-      SUM(b.coordinacion_capacitaciones)::BIGINT AS capacitaciones
+      SUM(b.coordinacion_capacitaciones)::BIGINT AS capacitaciones,
+      SUM(b.patrullaje)::BIGINT AS patrullaje
     FROM base b
     GROUP BY 1
   )
@@ -68,7 +71,8 @@ AS $$
     COALESCE(d.delitos, 0)::BIGINT,
     d.tiempo_respuesta_min,
     COALESCE(d.patrullaje_integrado, 0)::BIGINT,
-    COALESCE(d.capacitaciones, 0)::BIGINT
+    COALESCE(d.capacitaciones, 0)::BIGINT,
+    COALESCE(d.patrullaje, 0)::BIGINT
   FROM meses m
   LEFT JOIN mensual d ON d.mes = m.mes
   ORDER BY m.mes;
