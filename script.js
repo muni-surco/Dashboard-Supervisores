@@ -3,6 +3,21 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+async function fetchAllSupabase(table, selectCols) {
+  var pageSize = 1000;
+  var from = 0;
+  var all = [];
+  while (true) {
+    var res = await supabaseClient.from(table).select(selectCols).range(from, from + pageSize - 1);
+    if (res.error) throw new Error('Error Supabase ' + table + ': ' + res.error.message);
+    var rows = res.data || [];
+    all = all.concat(rows);
+    if (rows.length < pageSize) break;
+    from += pageSize;
+  }
+  return all;
+}
+
 const SHEETS = {
   id: '1aGLYGiowhtvIzioo5zZF3rl-fnP6kBUg0ecYXrJr1-g',
   range: '2026!A:E',
@@ -125,6 +140,7 @@ let CACHED_FRANJAS_FULL = {};
 let CACHED_DELITOS_FULL = {};
 let CACHED_DELITOS_TIPOS_FULL = {};
 let CACHED_PUNTOS_RIESGO = [];
+let DATA_MAX_DATE = null;
 let mapaRiesgoInstance = null;
 let heatLayerRiesgo = null;
 let METAS = [];
@@ -721,27 +737,79 @@ function kpiStatus(k,sec){
   try{ return k.thr(sec); }catch(e){ return 'rojo'; }
 }
 
+function pad2(n){ return ('0'+n).slice(-2); }
+
+function compMonthlySeries(sectorId){
+  var ref=DATA_MAX_DATE?new Date(DATA_MAX_DATE+'T00:00:00'):new Date();
+  if(isNaN(ref))ref=new Date();
+  var MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  var months=[];
+  for(var i=5;i>=0;i--){
+    var d=new Date(ref.getFullYear(),ref.getMonth()-i,1);
+    months.push({key:d.getFullYear()+'-'+pad2(d.getMonth()+1),
+      label:MESES[d.getMonth()]+' '+String(d.getFullYear()).slice(-2),
+      delitos:0,capacitaciones:0,operativos:0,patrullaje:0,puntosRiesgo:0});
+  }
+  var idx={};
+  months.forEach(function(m){ idx[m.key]=m; });
+  var turno=document.getElementById('selTurno').value;
+  (CACHED_INCIDENCIAS||[]).forEach(function(row){
+    if(normalizarSector(row.sector)!==sectorId)return;
+    var fd=row.fecha_apertura?new Date(row.fecha_apertura):null;
+    if(!fd||isNaN(fd))return;
+    var m=idx[fd.getFullYear()+'-'+pad2(fd.getMonth()+1)];
+    if(!m)return;
+    if(turno&&clasificarTurno(row.turno)!==turno)return;
+    var tipoU=String(row.tipo||'').trim().toUpperCase();
+    var subtipo=String(row.subtipo||'').trim().toUpperCase();
+    var esDelito=String(row.sub_clasificacion||'').toLowerCase().trim()==='delitos';
+    if(esDelito)m.delitos++;
+    if(tipoU.indexOf('OPERATIVO')!==-1&&['CONJUNTO PNP (EXTRAORDINARIO)','CONJUNTO PNP (CIA-INTEGRADO)','RONDAS MIXTAS (MUNICIPIO, VECINOS, PNP)'].indexOf(subtipo)!==-1)m.operativos++;
+    if(tipoU==='PATRULLAJE INTEGRADO PNP')m.patrullaje++;
+    if(tipoU==='COORDINACION VECINAL'&&['CAPACITACIONES VECINOS','CAPACITACION ESCOLARES','CAPACITACIONES VIGILANTES'].indexOf(subtipo)!==-1)m.capacitaciones++;
+    if(esDelito&&row.latitud!=null&&row.longitud!=null&&row.latitud!==''&&row.longitud!=='')m.puntosRiesgo++;
+  });
+  return months;
+}
+
+function renderCompMonthlyCharts(months){
+  var labels=months.map(function(m){ return m.label; });
+  var defs=[
+    ['compInc','chartCompInc','Incidencia Delictiva','delitos',DS.danger],
+    ['compCoord','chartCompCoord','Capacitaciones','capacitaciones',DS.secondary],
+    ['compOpConj','chartCompOpConj','Operativos conjuntos','operativos',DS.primaryD],
+    ['compPatrInt','chartCompPatrInt','Patrullaje Integrado','patrullaje',DS.primary],
+    ['compPuntosRiesgo','chartCompPuntosRiesgo','Puntos de Riesgo','puntosRiesgo',DS.accent]
+  ];
+  defs.forEach(function(d){
+    destroyChart(d[0]);
+    charts[d[0]]=new Chart(document.getElementById(d[1]),{
+      type:'bar',
+      data:{labels:labels,datasets:[{label:d[2],data:months.map(function(m){ return m[d[3]]; }),backgroundColor:d[4],borderRadius:4}]},
+      options:{...chartDefaults(),
+        scales:{x:{grid:{display:false}},y:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:11}}}}}
+    });
+  });
+}
+
 function renderCompSectores(){
   if(!SECTORES.length)return;
+  var sectorSel=getSectorData();
+  if(sectorSel){
+    renderCompMonthlyCharts(compMonthlySeries(sectorSel.id));
+    renderCompSectoresTable([sectorSel]);
+    return;
+  }
   var secs=sectoresSorted();
-  var kpiDefs=KPI_DEFS.slice(0,5);
-  var tipos=delitosTipoGlobal(10);
+  var puntosBySector={};
+  (CACHED_PUNTOS_RIESGO||[]).forEach(function(p){ puntosBySector[p.sector]=(puntosBySector[p.sector]||0)+(p.cnt||0); });
 
-  destroyChart('compKpis');
-  charts['compKpis']=new Chart(document.getElementById('chartCompKpis'),{
+  destroyChart('compInc');
+  charts['compInc']=new Chart(document.getElementById('chartCompInc'),{
     type:'bar',
     data:{labels:secs.map(function(s){ return s.id; }),
-      datasets:tipos.map(function(t,i){ return {label:t[0],data:secs.map(function(s){ return valDelitoTipo(s,t[0]); }),backgroundColor:SECTOR_COLORS[i%SECTOR_COLORS.length],borderRadius:4}; }),},
-    options:{...chartDefaults(),plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:10}}}},
-      scales:{x:{grid:{display:false}},y:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:11}}}}}
-  });
-
-  destroyChart('compResp');
-  charts['compResp']=new Chart(document.getElementById('chartCompResp'),{
-    type:'bar',
-    data:{labels:secs.map(function(s){ return s.id; }),
-      datasets:[{label:'Tiempo de respuesta (min)',data:secs.map(function(s){ return s.tasaResp||0; }),
-        backgroundColor:secs.map(function(s){ return respStatusColor(s.tasaResp); }),borderRadius:4}]},
+      datasets:[{label:'Incidencia Delictiva',data:secs.map(function(s){ return s.incDelictivas||0; }),
+        backgroundColor:DS.danger,borderRadius:4}]},
     options:{...chartDefaults(),
       scales:{x:{grid:{display:false}},y:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:11}}}}}
   });
@@ -775,73 +843,34 @@ function renderCompSectores(){
       scales:{x:{grid:{display:false}},y:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:11}}}}}
   });
 
-  var turnos=['Mañana','Tarde','Noche'];
-  var franData=function(field){
-    return turnos.map(function(t,i){
-      return Math.round(SECTORES.reduce(function(a,s){
-        var arr=s[field]||[];
-        return a+Number((arr[i]&&arr[i].v)||0);
-      },0));
-    });
-  };
-  destroyChart('compOpFranja');
-  charts['compOpFranja']=new Chart(document.getElementById('chartCompOpFranja'),{
+  destroyChart('compPuntosRiesgo');
+  charts['compPuntosRiesgo']=new Chart(document.getElementById('chartCompPuntosRiesgo'),{
     type:'bar',
-    data:{labels:turnos,datasets:[
-      {label:'Delitos',data:franData('franjasDelitos'),backgroundColor:DS.danger,borderRadius:4},
-      {label:'Operativos conjuntos',data:franData('operativosConjuntosFranjas'),backgroundColor:DS.secondary,borderRadius:4}
-    ]},
-    options:{...chartDefaults(),plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:10}}}},
+    data:{labels:secs.map(function(s){ return s.id; }),
+      datasets:[{label:'Puntos de Riesgo',data:secs.map(function(s){ return puntosBySector[s.id]||0; }),
+        backgroundColor:DS.accent,borderRadius:4}]},
+    options:{...chartDefaults(),
       scales:{x:{grid:{display:false}},y:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:11}}}}}
   });
 
-  var comisAgg={};
-  secs.forEach(function(s){
-    Object.keys(s.patrullajeIntegradoComisarias||{}).forEach(function(k){
-      comisAgg[k]=(comisAgg[k]||0)+(s.patrullajeIntegradoComisarias[k]||0);
-    });
-  });
-  var comisEntries=Object.keys(comisAgg).map(function(k){ return [k,comisAgg[k]]; }).sort(function(a,b){ return b[1]-a[1]; });
-  destroyChart('compComisarias');
-  charts['compComisarias']=new Chart(document.getElementById('chartCompComisarias'),{
-    type:'bar',
-    data:{labels:comisEntries.map(function(e){ return e[0]; }),
-      datasets:[{label:'Casos',data:comisEntries.map(function(e){ return e[1]; }),
-        backgroundColor:comisEntries.map(function(e,i){ return SECTOR_COLORS[i%SECTOR_COLORS.length]; }),borderRadius:4}]},
-    options:{...chartDefaults(),
-      scales:{x:{grid:{display:false},ticks:{font:{size:10},maxRotation:30,minRotation:0}},y:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:11}}}}}
-  });
+  renderCompSectoresTable(secs);
+}
 
-  destroyChart('compTipos');
-  charts['compTipos']=new Chart(document.getElementById('chartCompTipos'),{
-    type:'bar',
-    data:{labels:secs.map(function(s){ return s.id; }),
-      datasets:tipos.map(function(t,i){ return {label:t[0],data:secs.map(function(s){ return valDelitoTipo(s,t[0]); }),backgroundColor:SECTOR_COLORS[i%SECTOR_COLORS.length],borderRadius:3}; }),},
-    options:{...chartDefaults(),plugins:{legend:{display:true,position:'right',labels:{boxWidth:10,font:{size:10}}}},
-      scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:11}}}}}
-  });
-
-  var maxTop=0;
-  secs.forEach(function(x){ var t=sectorTopDelito(x); if(t&&t.val>maxTop)maxTop=t.val; });
+function renderCompSectoresTable(secs){
+  var puntosBySector={};
+  (CACHED_PUNTOS_RIESGO||[]).forEach(function(p){ puntosBySector[p.sector]=(puntosBySector[p.sector]||0)+(p.cnt||0); });
   var thead='<thead><tr><th>#</th><th>Sector</th><th>Jefe de Área</th>'+
-    '<th class="num">Incidencias</th><th class="num">Delitos</th><th class="num">Robos Frustr.</th><th class="num">Oper. Conjuntos</th>'+
-    '<th class="num">Coord. Vec.</th><th class="num">Capturas</th><th class="num">Patr. Integrado</th><th class="num">T. Respuesta</th><th>Top Delito</th></tr></thead>';
+    '<th class="num">Incidencia Delictiva</th><th class="num">Capacitaciones</th>'+
+    '<th class="num">Oper. Conjuntos</th><th class="num">Patr. Integrado</th><th class="num">Puntos de Riesgo</th></tr></thead>';
   var tbody='<tbody>'+secs.map(function(s,idx){
-    var st=kpiDefs.map(function(k){ return kpiStatus(k,s); });
-    var top=sectorTopDelito(s);
-    var topCell=top?('<div class="mini-row"><span class="mini-lbl" title="'+top.name+'">'+top.name+'</span>'+
-      '<div class="mini-track"><div class="mini-fill" style="width:'+Math.round(top.val/maxTop*100)+'%"></div></div>'+
-      '<span class="mini-val">'+fmtNum(top.val)+'</span></div>'):'—';
+    var stInc=kpiStatus(KPI_DEFS[0],s);
+    var stOp=kpiStatus(KPI_DEFS[2],s);
     return '<tr><td>'+(idx+1)+'</td><td><strong>'+s.id+'</strong></td><td>'+s.nombre+'</td>'+
-      '<td class="num st-'+st[0]+'">'+fmtNum(s.incTotal)+'</td>'+
-      '<td class="num">'+fmtNum(s.incDelictivas||0)+'</td>'+
-      '<td class="num st-'+st[1]+'">'+fmtNum(s.robosFrustrados)+'</td>'+
-      '<td class="num st-'+st[2]+'">'+fmtNum(s.operativosConjuntos||0)+'</td>'+
-      '<td class="num st-'+st[3]+'">'+fmtNum(s.coordVecinales)+'</td>'+
-      '<td class="num st-'+st[4]+'">'+fmtNum(s.capturas)+'</td>'+
+      '<td class="num st-'+stInc+'">'+fmtNum(s.incDelictivas||0)+'</td>'+
+      '<td class="num">'+fmtNum(s.coordinacionCapacitacionesCount||0)+'</td>'+
+      '<td class="num st-'+stOp+'">'+fmtNum(s.operativosConjuntos||0)+'</td>'+
       '<td class="num">'+fmtNum(s.patrullajeIntegradoCount||0)+'</td>'+
-      '<td class="num st-'+respStatus(s.tasaResp)+'">'+(s.tasaResp>0?s.tasaResp.toFixed(1)+' min':'—')+'</td>'+
-      '<td>'+topCell+'</td></tr>';
+      '<td class="num">'+fmtNum(puntosBySector[s.id]||0)+'</td></tr>';
   }).join('')+'</tbody>';
   document.getElementById('tbl-comp-sectores').innerHTML=thead+tbody;
 }
@@ -977,7 +1006,16 @@ function astCls(v){ return v>=95?'verde':v>=85?'amarillo':'rojo'; }
 
 function renderCompSupervisores(){
   var rows=supervisorRows();
-  if(!rows.length)return;
+  var sectorSel=getSectorData();
+  if(sectorSel)rows=rows.filter(function(r){ return r.sec===sectorSel.id; });
+  var supSel=(document.getElementById('selSup')||{}).value||'0';
+  if(supSel!=='0')rows=rows.filter(function(r){ return baseName(r.sup)===supSel; });
+  if(!rows.length){
+    ['compSups','compAst','compTurnos'].forEach(destroyChart);
+    var tbl=document.getElementById('tbl-comp-supervisores');
+    if(tbl)tbl.innerHTML='<tbody><tr><td colspan="11" style="text-align:center;color:var(--g5);">Sin supervisores para los filtros seleccionados.</td></tr></tbody>';
+    return;
+  }
   var kpiDefs=KPI_DEFS.slice(0,5);
   var tipos=delitosTipoGlobal(10);
   var delitosRows=rows.slice().sort(function(a,b){ return (b.delitos||0)-(a.delitos||0); });
@@ -1299,6 +1337,7 @@ function loadPuntosRiesgo(){
     renderZonasRiesgo();
     renderMapaRiesgo();
     renderMetas();
+    renderComparativa();
   });
 }
 function renderZonasRiesgo(){
@@ -1365,10 +1404,10 @@ function finishLoad(incidencias, jefesConfig, supRows, turnoFilter, fStart, fEnd
 function loadData(turnoFilter){
   document.getElementById('loading-overlay').style.display='flex';
 
-  var pSupabase = supabaseClient.from('incidencias').select('*').then(function(res){
-    if(res.error)throw new Error('Error Supabase incidencias: '+res.error.message);
-    CACHED_INCIDENCIAS=res.data;
-    return res.data;
+  var pSupabase = fetchAllSupabase('incidencias', '*').then(function(data){
+    CACHED_INCIDENCIAS=data;
+    detectarRangoFechas();
+    return data;
   });
 
   var pJefes = supabaseClient.from('jefes_area').select('*').then(function(res){
@@ -1441,6 +1480,32 @@ function onTurnoChange(){
   }
 }
 
+function aplicarRangoFechas(min,max){
+  if(!min||!max)return;
+  DATA_MAX_DATE=max;
+  ['fechaInicio','fechaFin'].forEach(function(id){
+    var el=document.getElementById(id);
+    if(!el)return;
+    el.min=min;
+    el.max=max;
+    if(!el.value)el.value=id==='fechaInicio'?min:max;
+    else if(el.value<min)el.value=min;
+    else if(el.value>max)el.value=max;
+    el.title='Datos disponibles: '+min+' a '+max;
+  });
+}
+
+function detectarRangoFechas(){
+  var min=null,max=null;
+  (CACHED_INCIDENCIAS||[]).forEach(function(r){
+    var f=r.fecha_apertura?String(r.fecha_apertura).slice(0,10):null;
+    if(!f)return;
+    if(!min||f<min)min=f;
+    if(!max||f>max)max=f;
+  });
+  aplicarRangoFechas(min,max);
+}
+
 function onFechaChange(){
   // Re-process locally from cached data with new date range
   if(CACHED_INCIDENCIAS.length>0&&Object.keys(CACHED_JEFES).length>0){
@@ -1464,11 +1529,5 @@ function onFechaChange(){
 }
 
 window.addEventListener('load',function(){
-  var fInicioInput=document.getElementById('fechaInicio');
-  var fFinInput=document.getElementById('fechaFin');
-
-  if(!fInicioInput.value)fInicioInput.value='2026-01-01';
-  if(!fFinInput.value)fFinInput.value='2026-12-31';
-
   loadData('');
 });

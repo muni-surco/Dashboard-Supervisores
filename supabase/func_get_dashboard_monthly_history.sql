@@ -15,7 +15,9 @@ RETURNS TABLE (
   tiempo_respuesta_min NUMERIC,
   patrullaje_integrado BIGINT,
   capacitaciones BIGINT,
-  patrullaje BIGINT
+  patrullaje BIGINT,
+  operativos_conjuntos BIGINT,
+  puntos_riesgo BIGINT
 )
 LANGUAGE sql
 AS $$
@@ -28,7 +30,8 @@ AS $$
       d.n_tasa,
       d.patrullaje_integrado,
       d.patrullaje,
-      d.coordinacion_capacitaciones
+      d.coordinacion_capacitaciones,
+      d.operativos_conjuntos
     FROM public.incidencias_diaria d
     WHERE
       (p_fecha_inicio IS NULL OR d.fecha >= p_fecha_inicio)
@@ -62,8 +65,33 @@ AS $$
       SUM(b.tasa_resp * b.n_tasa) / NULLIF(SUM(b.n_tasa), 0) AS tiempo_respuesta_min,
       SUM(b.patrullaje_integrado)::BIGINT AS patrullaje_integrado,
       SUM(b.coordinacion_capacitaciones)::BIGINT AS capacitaciones,
-      SUM(b.patrullaje)::BIGINT AS patrullaje
+      SUM(b.patrullaje)::BIGINT AS patrullaje,
+      SUM(b.operativos_conjuntos)::BIGINT AS operativos_conjuntos
     FROM base b
+    GROUP BY 1
+  ),
+  puntos AS (
+    SELECT
+      date_trunc('month', i.fecha_apertura)::DATE AS mes,
+      COUNT(*)::BIGINT AS puntos_riesgo
+    FROM public.incidencias i
+    WHERE LOWER(BTRIM(i.sub_clasificacion)) = 'delitos'
+      AND i.latitud IS NOT NULL
+      AND i.longitud IS NOT NULL
+      AND (p_fecha_inicio IS NULL OR i.fecha_apertura >= p_fecha_inicio)
+      AND (p_fecha_fin IS NULL OR i.fecha_apertura <= p_fecha_fin)
+      AND (p_sector IS NULL OR p_sector = '' OR
+        (CASE UPPER(i.sector) WHEN '9A' THEN '9' WHEN '9B' THEN '9' ELSE UPPER(i.sector) END) = p_sector)
+      AND (
+        p_turno_filter IS NULL
+        OR p_turno_filter = ''
+        OR public.clasificar_franja(i.turno) = CASE p_turno_filter
+          WHEN 'manana' THEN '06–12h'
+          WHEN 'tarde' THEN '12–18h'
+          WHEN 'noche' THEN '18–24h'
+          ELSE NULL
+        END
+      )
     GROUP BY 1
   )
   SELECT
@@ -72,9 +100,12 @@ AS $$
     d.tiempo_respuesta_min,
     COALESCE(d.patrullaje_integrado, 0)::BIGINT,
     COALESCE(d.capacitaciones, 0)::BIGINT,
-    COALESCE(d.patrullaje, 0)::BIGINT
+    COALESCE(d.patrullaje, 0)::BIGINT,
+    COALESCE(d.operativos_conjuntos, 0)::BIGINT,
+    COALESCE(p.puntos_riesgo, 0)::BIGINT
   FROM meses m
   LEFT JOIN mensual d ON d.mes = m.mes
+  LEFT JOIN puntos p ON p.mes = m.mes
   ORDER BY m.mes;
 $$;
 
