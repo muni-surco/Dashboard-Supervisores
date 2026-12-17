@@ -22,6 +22,12 @@ let COMP_MONTHLY_KEY = '';
 let FECHA_MAX_DATOS = null;
 let MODO_RIESGO = false;
 let METAS = [];
+let CACHED_CAPACITACIONES = [];
+let CAPACITACIONES_ESTADO = 'pendiente';
+let HISTORICO_SECTORES = {};
+let HISTORICO_KEY = '';
+let HISTORICO_ESTADO = 'pendiente';
+let HISTORICO_PENDIENTE_KEY = '';
 let mapInstance = null;
 let markerLayer = null;
 let heatLayer = null;
@@ -226,6 +232,7 @@ function updateDash(){
   renderPersonal(s,sup);
   renderComparativa();
   renderMetas();
+  renderSemaforo();
   renderNuevasVistas();
 }
 
@@ -899,15 +906,18 @@ function onRiesgoChange(){
 const INDICADORES_METAS=[
   {l:'1 · Incidencia delictiva',f:function(s){ return s.incDelictivas||0; }},
   {l:'2 · Puntos de riesgo',f:function(s){ return (CACHED_PUNTOS_RIESGO||[]).filter(function(p){ return p.sector===s.id; }).reduce(function(a,p){ return a+(p.cnt||0); },0); }},
-  {l:'3 · Prevención y participación',f:function(s){ return s.coordinacionCapacitaciones||0; }},
+  {l:'3 · Capacitaciones',f:function(s){ return s.coordinacionCapacitaciones||0; }},
   {l:'4 · Operativos conjuntos',f:function(s){ return s.operativosConjuntos||0; }},
   {l:'5 · Patrullaje integrado',f:function(s){ return s.patrullajeIntegrado||0; }},
   {l:'6 · Metas operativas',f:function(s){ return s.rendimiento&&s.rendimiento.length?Math.round(s.rendimiento.reduce(function(a,r){ return a+(r.total||0); },0)/s.rendimiento.length):0; }}
 ];
 function metaFor(ind,secId){
-  var espec=(METAS||[]).find(function(m){ return m.indicador===ind&&m.sector===secId; });
+  var aliases=[ind];
+  if(ind==='3 · Capacitaciones')aliases.push('3 · Prevención y participación');
+  var match=function(m,sector){ return aliases.indexOf(m.indicador)>=0&&m.sector===sector; };
+  var espec=(METAS||[]).find(function(m){ return match(m,secId); });
   if(espec)return espec;
-  return (METAS||[]).find(function(m){ return m.indicador===ind&&m.sector==='TODOS'; })||null;
+  return (METAS||[]).find(function(m){ return match(m,'TODOS'); })||null;
 }
 function loadMetas(){
   if(!supabaseClient)return;
@@ -932,6 +942,321 @@ function renderMetas(){
     }).join('')+'</tr>';
   }).join('')+'</tbody>';
   el.innerHTML=head+body;
+}
+
+/* ── SEMÁFORO COMPARATIVO ── */
+const SEMAFORO_DEFS=[
+  {key:'incDelictivas',l:'Incidencia delictiva',lower:true},
+  {key:'puntosRiesgo',l:'Puntos de riesgo',lower:true},
+  {key:'prevencion',l:'Capacitaciones',lower:false,sinDatos:function(){ return CAPACITACIONES_ESTADO!=='ok'; }},
+  {key:'operativosConjuntos',l:'Operativos conjuntos',lower:false},
+  {key:'patrullajeIntegrado',l:'Patrullaje integrado',lower:false}
+];
+function semaforoStatus(values, v, lower){
+  if(v===null||v===undefined||isNaN(v))return '';
+  var sorted=values.filter(function(x){ return x!==null&&x!==undefined&&!isNaN(x); }).sort(function(a,b){ return a-b; });
+  var n=sorted.length;
+  if(!n)return '';
+  var lo=sorted[Math.floor(n/3)];
+  var hi=sorted[Math.ceil(2*n/3)-1];
+  if(lower){
+    if(v<=lo)return 'verde';
+    if(v<=hi)return 'amarillo';
+    return 'rojo';
+  }
+  if(v>=hi)return 'verde';
+  if(v>=lo)return 'amarillo';
+  return 'rojo';
+}
+function statusColor(st){
+  return st==='verde'?DS.success:st==='amarillo'?DS.warning:st==='rojo'?DS.danger:DS.g3;
+}
+function ultimoMesCompleto(){
+  var d=new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth()-1);
+  return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2);
+}
+function mesesDisponibles(){
+  var set={};
+  Object.keys(HISTORICO_SECTORES).forEach(function(id){
+    Object.keys(HISTORICO_SECTORES[id]||{}).forEach(function(m){ set[m]=true; });
+  });
+  return Object.keys(set).sort();
+}
+function actualizarSelectMes(){
+  var sel=document.getElementById('semaMes');
+  if(!sel)return;
+  var meses=mesesDisponibles();
+  var cur=sel.value;
+  var def=ultimoMesCompleto();
+  var want=(cur&&meses.indexOf(cur)>=0)?cur:(meses.indexOf(def)>=0?def:meses[meses.length-1]||'');
+  sel.innerHTML=meses.map(function(m){ return '<option value="'+m+'">'+formatMonthLabel(m)+'</option>'; }).join('');
+  sel.value=want;
+}
+function ensureHistorico(){
+  if(!SECTORES.length||!supabaseClient)return false;
+  var key=(TURNO_FILTER||'')+'|'+SECTORES.map(function(s){ return s.id; }).join(',');
+  if(HISTORICO_KEY===key&&HISTORICO_ESTADO==='ok')return true;
+  if(HISTORICO_PENDIENTE_KEY!==key)cargarHistoricoSectores(key);
+  return false;
+}
+function cargarHistoricoSectores(key){
+  HISTORICO_ESTADO='cargando';
+  HISTORICO_PENDIENTE_KEY=key;
+  var turno=TURNO_FILTER||null;
+  var ids=SECTORES.map(function(s){ return s.id; });
+  Promise.all(ids.map(function(id){
+    return supabaseClient.rpc('get_dashboard_monthly_history',{
+      p_fecha_inicio:null,p_fecha_fin:null,p_sector:id,p_turno_filter:turno
+    }).then(function(res){ return {id:id,rows:res.error?[]:(res.data||[])}; });
+  })).then(function(results){
+    if(HISTORICO_PENDIENTE_KEY!==key)return;
+    var map={};
+    results.forEach(function(r){
+      map[r.id]={};
+      r.rows.forEach(function(m){
+        var mes=String(m.mes||'').slice(0,7);
+        if(!mes)return;
+        map[r.id][mes]={
+          incDelictivas:Number(m.delitos)||0,
+          puntosRiesgo:Number(m.puntos_riesgo)||0,
+          prevencion:Number(m.capacitaciones)||0,
+          operativosConjuntos:Number(m.operativos_conjuntos)||0,
+          patrullajeIntegrado:Number(m.patrullaje_integrado)||0
+        };
+      });
+    });
+    HISTORICO_SECTORES=map;
+    HISTORICO_KEY=key;
+    HISTORICO_ESTADO='ok';
+    renderSemaforo();
+    renderSemaforoHistorico();
+  }).catch(function(e){
+    if(HISTORICO_PENDIENTE_KEY!==key)return;
+    HISTORICO_ESTADO='error';
+    console.warn('Histórico semáforo:',e.message||e);
+    renderSemaforo();
+    renderSemaforoHistorico();
+  });
+}
+function semaforoRows(mes){
+  return sectoresSorted().map(function(s){
+    var m=(HISTORICO_SECTORES[s.id]||{})[mes]||{};
+    return {
+      id:s.id,nombre:s.nombre,
+      incDelictivas:Number(m.incDelictivas)||0,
+      puntosRiesgo:Number(m.puntosRiesgo)||0,
+      prevencion:CAPACITACIONES_ESTADO==='ok'?capacitacionesSectorMes(s.id,mes):null,
+      operativosConjuntos:Number(m.operativosConjuntos)||0,
+      patrullajeIntegrado:Number(m.patrullajeIntegrado)||0
+    };
+  });
+}
+function renderSemaforo(){
+  if(!SECTORES.length)return;
+  var panel=document.getElementById('panel-semaforo');
+  if(panel&&!panel.classList.contains('active'))return;
+  var ready=ensureHistorico();
+  if(ready)actualizarSelectMes();
+  var mes=(document.getElementById('semaMes')||{}).value||'';
+  var rows=(ready&&mes)?semaforoRows(mes):[];
+  SEMAFORO_DEFS.forEach(function(ind,idx){
+    var el=document.getElementById('chartSemaforo'+idx);
+    if(!el)return;
+    var inst=getChart('semaforo'+idx,el);
+    inst.clear();
+    var countsEl=document.getElementById('semaforo-counts-'+idx);
+    var sinDatos=ind.sinDatos?ind.sinDatos():false;
+    if(!ready||sinDatos||!rows.length){
+      var msg=!ready?'Cargando histórico…':'Sin datos para el mes';
+      if(countsEl)countsEl.innerHTML='<span class="sema-empty">'+msg+'</span>';
+      inst.setOption({graphic:[{type:'text',left:'center',top:'middle',style:{text:msg,fill:DS.g5,fontSize:12}}]});
+      return;
+    }
+    var vals=rows.map(function(r){ return r[ind.key]; });
+    var counts={verde:0,amarillo:0,rojo:0};
+    var data=rows.map(function(r){
+      var v=r[ind.key];
+      var st=semaforoStatus(vals,v,ind.lower);
+      if(counts[st]!==undefined)counts[st]++;
+      return {value:v,itemStyle:{color:statusColor(st),borderRadius:[0,4,4,0]}};
+    });
+    if(countsEl)countsEl.innerHTML='<span class="kpi-pill verde">'+counts.verde+' verde</span>'+
+      '<span class="kpi-pill amarillo">'+counts.amarillo+' medio</span>'+
+      '<span class="kpi-pill rojo">'+counts.rojo+' rojo</span>';
+    inst.setOption({
+      textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){ return formatNum(v); }},
+      grid:{left:8,right:48,top:8,bottom:8,containLabel:true},
+      xAxis:{type:'value',splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:10}},
+      yAxis:{type:'category',inverse:true,data:rows.map(function(r){ return r.id; }),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
+      series:[{type:'bar',barMaxWidth:18,
+        label:{show:true,position:'right',formatter:function(p){ return formatNum(p.value); },fontSize:10,color:DS.g7},
+        data:data}]
+    });
+  });
+
+  var elProm=document.getElementById('semaforoPromedio');
+  if(!elProm)return;
+  if(!ready||!rows.length){
+    elProm.innerHTML='<span class="sema-empty">Cargando histórico…</span>';
+    return;
+  }
+  var promedios=rows.map(function(r){
+    var counts={verde:0,amarillo:0,rojo:0};
+    SEMAFORO_DEFS.forEach(function(ind){
+      if(ind.sinDatos&&ind.sinDatos())return;
+      var vals=rows.map(function(x){ return x[ind.key]; });
+      var st=semaforoStatus(vals,r[ind.key],ind.lower);
+      if(counts[st]!==undefined)counts[st]++;
+    });
+    var n=counts.verde+counts.amarillo+counts.rojo;
+    return {id:r.id,score:n?Math.round((counts.verde*100+counts.amarillo*50)/n):null,counts:counts};
+  });
+  var scores=promedios.filter(function(p){ return p.score!==null; }).map(function(p){ return p.score; });
+  elProm.innerHTML=promedios.slice().sort(function(a,b){
+    return (b.score===null?-1:b.score)-(a.score===null?-1:a.score);
+  }).map(function(d){
+    var st=d.score===null?'':semaforoStatus(scores,d.score,false);
+    var color=statusColor(st);
+    var val=d.score===null?0:d.score;
+    return '<div class="sema-gauge" title="Sector '+d.id+': '+(d.score===null?'sin datos':d.score+'%')+' · Verde '+d.counts.verde+', medio '+d.counts.amarillo+', rojo '+d.counts.rojo+'">'+
+      '<svg viewBox="0 0 64 64" aria-hidden="true">'+
+        '<circle cx="32" cy="32" r="26" fill="none" stroke="#E6EEF5" stroke-width="7"></circle>'+
+        '<circle cx="32" cy="32" r="26" fill="none" stroke="'+color+'" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="'+val+' 100" transform="rotate(-90 32 32)"></circle>'+
+        '<text x="32" y="37" text-anchor="middle" font-size="14" font-weight="700" fill="'+DS.g7+'">'+(d.score===null?'—':d.score)+'</text>'+
+      '</svg>'+
+      '<span class="sema-gauge-label">'+d.id+'</span>'+
+    '</div>';
+  }).join('');
+}
+function actualizarSelectSectorHist(){
+  var sel=document.getElementById('semaSectorHist');
+  if(!sel)return;
+  var secs=sectoresSorted();
+  var cur=sel.value;
+  var want=(cur&&secs.some(function(s){ return s.id===cur; }))?cur:(CURRENT_SECTOR_ID!=='0'&&secs.some(function(s){ return s.id===CURRENT_SECTOR_ID; })?CURRENT_SECTOR_ID:(secs[0]?secs[0].id:''));
+  sel.innerHTML=secs.map(function(s){ return '<option value="'+s.id+'">'+s.id+' — '+s.nombre+'</option>'; }).join('');
+  sel.value=want;
+}
+function renderSemaforoHistorico(){
+  var panel=document.getElementById('panel-semaforo');
+  if(panel&&!panel.classList.contains('active'))return;
+  actualizarSelectSectorHist();
+  var sel=document.getElementById('semaSectorHist');
+  var secId=sel?sel.value:'';
+  var meses=mesesDisponibles();
+  SEMAFORO_DEFS.forEach(function(ind,idx){
+    var el=document.getElementById('chartHistSema'+idx);
+    if(!el)return;
+    destroyChart('histSema'+idx);
+    var inst=getChart('histSema'+idx,el);
+    if(HISTORICO_ESTADO!=='ok'||!secId||!meses.length){
+      inst.setOption({graphic:[{type:'text',left:'center',top:'middle',style:{text:HISTORICO_ESTADO==='ok'?'Sin datos':'Cargando histórico…',fill:DS.g5,fontSize:11}}]});
+      return;
+    }
+    if(ind.sinDatos&&ind.sinDatos()){
+      inst.setOption({graphic:[{type:'text',left:'center',top:'middle',style:{text:'Cargando capacitaciones…',fill:DS.g5,fontSize:11}}]});
+      return;
+    }
+    var values=[],statuses=[];
+    meses.forEach(function(m){
+      var val=ind.key==='prevencion'?capacitacionesSectorMes(secId,m):(Number(((HISTORICO_SECTORES[secId]||{})[m]||{})[ind.key])||0);
+      values.push(val);
+      var vals=sectoresSorted().map(function(s){
+        if(ind.key==='prevencion')return capacitacionesSectorMes(s.id,m);
+        return Number((((HISTORICO_SECTORES[s.id]||{})[m]||{})[ind.key]))||0;
+      });
+      statuses.push(semaforoStatus(vals,val,ind.lower));
+    });
+    inst.setOption({
+      textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+      tooltip:{trigger:'axis',valueFormatter:function(v){ return formatNum(v); }},
+      grid:{left:8,right:16,top:10,bottom:8,containLabel:true},
+      xAxis:{type:'category',data:meses.map(formatMonthLabel),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:9}},
+      yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:9}},
+      series:[{type:'line',smooth:true,symbolSize:6,
+        lineStyle:{color:DS.primary,width:2},
+        data:values.map(function(v,i){ return {value:v,itemStyle:{color:statusColor(statuses[i])}}; })}]
+    });
+  });
+}
+
+/* ── CAPACITACIONES (Google Sheets) ── */
+function capacitacionesEnRango(){
+  var fStart=(document.getElementById('fechaInicio')||{}).value;
+  var fEnd=(document.getElementById('fechaFin')||{}).value;
+  return (CACHED_CAPACITACIONES||[]).filter(function(r){
+    if(!r.fecha)return false;
+    if(fStart&&r.fecha<fStart)return false;
+    if(fEnd&&r.fecha>fEnd)return false;
+    return true;
+  });
+}
+function capacitacionesPorSector(rows){
+  var map={};
+  (rows||[]).forEach(function(r){ var k=r.sector||'SIN SECTOR'; map[k]=(map[k]||0)+1; });
+  return map;
+}
+function capacitacionesSectorMes(secId,mes){
+  return (CACHED_CAPACITACIONES||[]).filter(function(r){
+    return r.sector===secId && r.fecha && r.fecha.slice(0,7)===mes;
+  }).length;
+}
+function renderCapacitacionesHistorico(rows){
+  var el=document.getElementById('chartVistaHistCapacitaciones');
+  if(!el)return;
+  destroyChart('vistaHistCapacitaciones');
+  var inst=getChart('vistaHistCapacitaciones',el);
+  if(CAPACITACIONES_ESTADO!=='ok'){
+    inst.setOption({graphic:[{type:'text',left:'center',top:'middle',style:{text:'Cargando capacitaciones…',fill:DS.g5,fontSize:12}}]});
+    return;
+  }
+  var map={};
+  (rows||[]).forEach(function(r){ if(!r.fecha)return; var m=r.fecha.slice(0,7); map[m]=(map[m]||0)+1; });
+  var labels=Object.keys(map).sort();
+  inst.setOption({
+    textStyle:{fontFamily:ECH_FONT,color:DS.g7},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return formatNum(v)+' capacitaciones';}},
+    grid:{left:12,right:16,top:12,bottom:18,containLabel:true},
+    xAxis:{type:'category',data:labels.map(formatMonthLabel),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
+    yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11}},
+    series:[{
+      name:'Capacitaciones',
+      type:'bar',
+      barMaxWidth:42,
+      itemStyle:{borderRadius:[4,4,0,0],color:DS.secondary},
+      label:{show:true,position:'top',formatter:function(p){return formatNum(p.value);},fontSize:10,color:DS.g7},
+      data:labels.map(function(m){return map[m];})
+    }]
+  });
+}
+function loadCapacitacionesSheet(){
+  if(CAPACITACIONES_ESTADO==='cargando'||CAPACITACIONES_ESTADO==='ok')return;
+  CAPACITACIONES_ESTADO='cargando';
+  google.script.run
+    .withSuccessHandler(function(d){
+      if(d&&d.error){
+        CAPACITACIONES_ESTADO='error';
+        console.warn('Capacitaciones:',d.error);
+        showToast('Capacitaciones: '+d.error);
+      }else{
+        CACHED_CAPACITACIONES=(d&&d.capacitaciones)||[];
+        CAPACITACIONES_ESTADO='ok';
+      }
+      renderNuevasVistas();
+      renderSemaforo();
+      renderSemaforoHistorico();
+    })
+    .withFailureHandler(function(err){
+      CAPACITACIONES_ESTADO='error';
+      console.warn('Error capacitaciones:',err);
+      renderNuevasVistas();
+      renderSemaforo();
+      renderSemaforoHistorico();
+    })
+    .getCapacitacionesData();
 }
 
 function renderPersonal(s,sup){
@@ -1329,7 +1654,7 @@ function renderComparativa(){
 function renderNuevasVistas(){
   var requiredIds=[
     'vista-inc-total','vista-inc-frustrados','vista-inc-capturas',
-    'vista-cap-coordinacion','vista-cap-total','vista-cap-cobertura',
+    'vista-cap-beneficiarios','vista-cap-total','vista-cap-cobertura',
     'vista-op-total','vista-op-patrullaje','vista-op-serenazgo-sf',
     'vista-op-patrullaje-integrado','vista-op-patrullaje-extraordinario',
     'chartVistaTiposDelito','chartVistaTurnoDelitos','chartVistaCapturas','vistaCapChart',
@@ -1356,14 +1681,22 @@ function renderNuevasVistas(){
   var serenazgoSinFronteras=sectores.reduce(function(a,x){ return a+(x.serenazgoSinFronteras||0); },0);
   var patrullajeIntegrado=sectores.reduce(function(a,x){ return a+(x.patrullajeIntegrado||0); },0);
   var patrullajeExtraordinario=sectores.reduce(function(a,x){ return a+(x.patrullajeExtraordinario||0); },0);
-  var coordinacion=sectores.reduce(function(a,x){ return a+(x.coordinacionCapacitaciones||0); },0);
+
+  var capAll=capacitacionesEnRango();
+  var capRows=s?capAll.filter(function(r){ return r.sector===s.id; }):capAll;
+  var capBenef=capRows.reduce(function(a,r){ return a+(Number(r.beneficiarios)||0); },0);
+  var capSectores={};
+  var capConocidos={};
+  SECTORES.forEach(function(x){ capConocidos[x.id]=true; });
+  capAll.forEach(function(r){ if(r.sector&&capConocidos[r.sector])capSectores[r.sector]=true; });
+  var capOk=CAPACITACIONES_ESTADO==='ok';
 
   document.getElementById('vista-inc-total').textContent=formatNum(incTotal);
   document.getElementById('vista-inc-frustrados').textContent=formatNum(frustrados);
   document.getElementById('vista-inc-capturas').textContent=formatNum(capturas);
-  document.getElementById('vista-cap-coordinacion').textContent=formatNum(sectores.reduce(function(a,x){return a+(x.coordVecinales||0);},0));
-  document.getElementById('vista-cap-total').textContent=formatNum(coordinacion);
-  document.getElementById('vista-cap-cobertura').textContent=sectores.length?formatNum(Math.round(sectores.length/SECTORES.length*100))+'%':'—';
+  document.getElementById('vista-cap-beneficiarios').textContent=capOk?formatNum(capBenef):'—';
+  document.getElementById('vista-cap-total').textContent=capOk?formatNum(capRows.length):'—';
+  document.getElementById('vista-cap-cobertura').textContent=capOk?(SECTORES.length?formatNum(Math.round(Object.keys(capSectores).length/SECTORES.length*100))+'%':'—'):'—';
   document.getElementById('vista-op-total').textContent=formatNum(operativos);
   document.getElementById('vista-op-patrullaje').textContent=formatNum(patrullaje);
   document.getElementById('vista-op-serenazgo-sf').textContent=formatNum(serenazgoSinFronteras);
@@ -1416,20 +1749,22 @@ function renderNuevasVistas(){
 
   destroyChart('vistaCapChart');
   var chartCapacitaciones=getChart('vistaCapChart',document.getElementById('vistaCapChart'));
+  var capMap=capacitacionesPorSector(capRows);
   chartCapacitaciones.setOption({
     textStyle:{fontFamily:ECH_FONT,color:DS.g7},
-    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return formatNum(v)+' casos';}},
+    graphic:capOk?[]:[{type:'text',left:'center',top:'middle',style:{text:'Cargando capacitaciones…',fill:DS.g5,fontSize:12}}],
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){return formatNum(v)+' capacitaciones';}},
     legend:{show:false},
     grid:{left:12,right:16,top:12,bottom:18,containLabel:true},
     xAxis:{type:'category',data:sectores.map(function(x){return x.id;}),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
-    yAxis:{type:'value',splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11}},
+    yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11}},
     series:[{
       name:'Capacitaciones',
       type:'bar',
       barMaxWidth:42,
       itemStyle:{borderRadius:[4,4,0,0],color:DS.secondary},
       label:{show:true,position:'top',formatter:function(p){return formatNum(p.value);},fontSize:10,color:DS.g7},
-      data:sectores.map(function(x){return x.coordinacionCapacitaciones||0;})
+      data:sectores.map(function(x){return capMap[x.id]||0;})
     }]
   });
 
@@ -1542,7 +1877,7 @@ function renderNuevasVistas(){
   renderPatrullajeComisaria('vistaPatrullajeExtraComisariaChart','patrullajeExtraordinarioComisarias','Patrullaje Extraordinario');
 
   renderMonthlyHistoryChart('vistaHistDelitos','chartVistaHistDelitos','Delitos','delitos',DS.danger,'casos');
-  renderMonthlyHistoryChart('vistaHistCapacitaciones','chartVistaHistCapacitaciones','Capacitaciones','capacitaciones',DS.secondary,'casos');
+  renderCapacitacionesHistorico(capAll);
   renderMonthlyHistoryChart('vistaHistPatrullaje','chartVistaHistPatrullaje','Patrullajes (total)','patrullaje',DS.primary,'casos');
   setTimeout(resizeCharts,50);
 }
@@ -1573,6 +1908,7 @@ function showPanel(id,el){
     setTimeout(function(){ if(mapInstance)mapInstance.invalidateSize(); },50);
   }
   if(id==='comparativa')renderComparativa();
+  if(id==='semaforo'){ renderSemaforo(); renderSemaforoHistorico(); }
   if(id==='metas')renderMetas();
   setTimeout(resizeCharts,50);
 }
@@ -1826,5 +2162,6 @@ window.addEventListener('load',function(){
   supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   detectarRangoFechas();
   loadData();
+  loadCapacitacionesSheet();
 });
 </script>

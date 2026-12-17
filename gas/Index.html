@@ -60,6 +60,10 @@
     <i data-lucide="scale" style="width:20px;height:20px;stroke:currentColor;stroke-width:2;fill:none"></i>
     <span class="nav-label">Comparativa</span>
   </div>
+  <div class="nav-item" onclick="showPanel('semaforo',this)">
+    <i data-lucide="gauge" style="width:20px;height:20px;stroke:currentColor;stroke-width:2;fill:none"></i>
+    <span class="nav-label">Semáforo</span>
+  </div>
 </aside>
 
 <!-- MAIN -->
@@ -239,12 +243,12 @@
     <div class="section-panel" id="panel-capacitaciones">
       <div class="section-header">
         <h2>Capacitaciones</h2>
-        <p>Coordinación vecinal y actividades de capacitación registradas</p>
+        <p>Contacto ciudadano 2026 — capacitaciones y beneficiarios registrados en el sheet</p>
       </div>
       <div class="grid-3 mb14">
-        <div class="card"><div class="card-title">Coordinaciones Vecinales</div><div class="mm"><div class="mv" id="vista-cap-coordinacion">—</div><div class="ms">casos registrados</div></div></div>
-        <div class="card"><div class="card-title">Capacitaciones</div><div class="mm"><div class="mv" id="vista-cap-total">—</div><div class="ms">casos registrados</div></div></div>
-        <div class="card"><div class="card-title">Cobertura</div><div class="mm"><div class="mv" id="vista-cap-cobertura">—</div><div class="ms">según el filtro seleccionado</div></div></div>
+        <div class="card"><div class="card-title">Beneficiarios</div><div class="mm"><div class="mv" id="vista-cap-beneficiarios">—</div><div class="ms">total beneficiarios</div></div></div>
+        <div class="card"><div class="card-title">Capacitaciones</div><div class="mm"><div class="mv" id="vista-cap-total">—</div><div class="ms">actividades registradas</div></div></div>
+        <div class="card"><div class="card-title">Cobertura</div><div class="mm"><div class="mv" id="vista-cap-cobertura">—</div><div class="ms">sectores con capacitaciones</div></div></div>
       </div>
       <div class="card mb14">
         <div class="card-title">Capacitaciones por Sector</div>
@@ -378,6 +382,68 @@
           <div style="overflow-x:auto;">
             <table class="tbl" id="tbl-comp-supervisores"></table>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ━━━━ SEMÁFORO COMPARATIVO ━━━━ -->
+    <div class="section-panel" id="panel-semaforo">
+      <div class="section-header">
+        <h2>Semáforo Comparativo</h2>
+        <p>Comparación relativa entre sectores por mes: verde = mejor tercio, amarillo = tercio medio, rojo = peor tercio.</p>
+      </div>
+      <div class="semaforo-legend">
+        <span class="sema-legend-item"><span class="dot verde"></span> Mejor tercio</span>
+        <span class="sema-legend-item"><span class="dot amarillo"></span> Tercio medio</span>
+        <span class="sema-legend-item"><span class="dot rojo"></span> Peor tercio</span>
+        <span class="sema-legend-note">El color se compara entre sectores para el mes seleccionado.</span>
+      </div>
+      <div class="semaforo-toolbar">
+        <label for="semaMes">Mes de evaluación</label>
+        <select id="semaMes" class="tb-select" onchange="renderSemaforo()"></select>
+      </div>
+      <div class="card" style="margin-bottom: var(--s3);">
+        <div class="card-title">Promedio de las 5 metas por Sector <span class="sema-dir">mayor mejor</span></div>
+        <p style="font-size:var(--txs);color:var(--g5);margin:-6px 0 var(--s2);">Promedio del semáforo de los 5 indicadores (verde = 100, amarillo = 50, rojo = 0). El color es relativo entre sectores.</p>
+        <div class="semaforo-gauges" id="semaforoPromedio"></div>
+      </div>
+      <div class="semaforo-grid">
+        <div class="card">
+          <div class="card-title">1 · Incidencia delictiva <span class="sema-dir">↓ mejor</span></div>
+          <div class="semaforo-counts" id="semaforo-counts-0"></div>
+          <div class="chart-wrap" style="height:260px;"><div id="chartSemaforo0" style="width:100%;height:100%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">2 · Puntos de riesgo <span class="sema-dir">↓ mejor</span></div>
+          <div class="semaforo-counts" id="semaforo-counts-1"></div>
+          <div class="chart-wrap" style="height:260px;"><div id="chartSemaforo1" style="width:100%;height:100%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">3 · Capacitaciones <span class="sema-dir">↑ mejor</span></div>
+          <div class="semaforo-counts" id="semaforo-counts-2"></div>
+          <div class="chart-wrap" style="height:260px;"><div id="chartSemaforo2" style="width:100%;height:100%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">4 · Operativos conjuntos <span class="sema-dir">↑ mejor</span></div>
+          <div class="semaforo-counts" id="semaforo-counts-3"></div>
+          <div class="chart-wrap" style="height:260px;"><div id="chartSemaforo3" style="width:100%;height:100%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">5 · Patrullaje integrado <span class="sema-dir">↑ mejor</span></div>
+          <div class="semaforo-counts" id="semaforo-counts-4"></div>
+          <div class="chart-wrap" style="height:260px;"><div id="chartSemaforo4" style="width:100%;height:100%"></div></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top: var(--s3);">
+        <div class="card-title">Histórico por Sector
+          <select id="semaSectorHist" class="tb-select" onchange="renderSemaforoHistorico()"></select>
+        </div>
+        <div class="semaforo-hist-grid">
+          <div><span class="sema-hist-title">Incidencia delictiva</span><div class="chart-wrap" style="height:150px;"><div id="chartHistSema0" style="width:100%;height:100%"></div></div></div>
+          <div><span class="sema-hist-title">Puntos de riesgo</span><div class="chart-wrap" style="height:150px;"><div id="chartHistSema1" style="width:100%;height:100%"></div></div></div>
+          <div><span class="sema-hist-title">Capacitaciones</span><div class="chart-wrap" style="height:150px;"><div id="chartHistSema2" style="width:100%;height:100%"></div></div></div>
+          <div><span class="sema-hist-title">Operativos conjuntos</span><div class="chart-wrap" style="height:150px;"><div id="chartHistSema3" style="width:100%;height:100%"></div></div></div>
+          <div><span class="sema-hist-title">Patrullaje integrado</span><div class="chart-wrap" style="height:150px;"><div id="chartHistSema4" style="width:100%;height:100%"></div></div></div>
         </div>
       </div>
     </div>

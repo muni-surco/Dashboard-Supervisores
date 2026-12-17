@@ -142,6 +142,111 @@ function getSupervisoresDetalle() {
   }
 }
 
+function capNormHeader(h) {
+  var s = String(h || '').toLowerCase();
+  s = s.replace(/[áàäâ]/g, 'a').replace(/[éèëê]/g, 'e').replace(/[íìïî]/g, 'i')
+       .replace(/[óòöô]/g, 'o').replace(/[úùüû]/g, 'u');
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function capFindCol(headers, aliases) {
+  for (var i = 0; i < aliases.length; i++) {
+    var idx = headers.indexOf(aliases[i]);
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+function capNormSector(raw) {
+  var s = String(raw || '').toUpperCase().replace(/SECTOR/g, '').replace(/\s+/g, ' ').trim();
+  if (s === '9A' || s === '9B') s = '9';
+  return s;
+}
+
+function capParseFecha(v) {
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    return Utilities.formatDate(v, 'America/Lima', 'yyyy-MM-dd');
+  }
+  var s = String(v || '').trim();
+  if (!s) return null;
+  var m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+  if (m) {
+    var y = parseInt(m[3], 10);
+    if (y < 100) y += 2000;
+    return y + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  }
+  m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  var d = new Date(s);
+  if (!isNaN(d.getTime())) return Utilities.formatDate(d, 'America/Lima', 'yyyy-MM-dd');
+  return null;
+}
+
+function capParseNum(v) {
+  if (typeof v === 'number' && isFinite(v)) return v;
+  var s = String(v || '').replace(/,/g, '').trim();
+  if (!s) return 0;
+  var n = parseFloat(s);
+  return isNaN(n) ? 0 : n;
+}
+
+function getCapacitacionesData() {
+  var CAP_SPREADSHEET_ID = '13Tc77ckHi6T_MGVkkyvUyr0Xwjsy8SddShjNPtxk-6E';
+  var CAP_SHEET_NAME = 'CONTACTO CIUDADANO 2026';
+  try {
+    var ss = SpreadsheetApp.openById(CAP_SPREADSHEET_ID);
+    var sheet = ss.getSheetByName(CAP_SHEET_NAME);
+    if (!sheet) return { error: "No se encontró la hoja '" + CAP_SHEET_NAME + "'." };
+    var allRows = sheet.getDataRange().getValues();
+    if (allRows.length <= 1) return { capacitaciones: [] };
+    var headers = allRows[0].map(capNormHeader);
+    var col = {
+      sector: capFindCol(headers, ['sector']),
+      fecha: capFindCol(headers, ['fecha']),
+      jefe: capFindCol(headers, ['jefe de area']),
+      coordinador: capFindCol(headers, ['coordinador(a)', 'coordinador']),
+      tema: capFindCol(headers, ['tema']),
+      publico: capFindCol(headers, ['publico objetivo']),
+      hombres: capFindCol(headers, ['benef. hombres', 'benef hombres', 'beneficiarios hombres']),
+      mujeres: capFindCol(headers, ['benef. mujeres', 'benef mujeres', 'beneficiarios mujeres']),
+      beneficiarios: capFindCol(headers, ['total beneficiarios', 'total de beneficiarios']),
+      lugar: capFindCol(headers, ['lugar']),
+      subSector: capFindCol(headers, ['sub sector', 'subsector']),
+      cuadrante: capFindCol(headers, ['cuadrante'])
+    };
+    if (col.sector < 0 || col.fecha < 0) {
+      return { error: 'No se encontraron las columnas Sector y/o Fecha en la hoja.' };
+    }
+    var rows = [];
+    for (var i = 1; i < allRows.length; i++) {
+      var r = allRows[i];
+      var fecha = capParseFecha(r[col.fecha]);
+      var sector = capNormSector(r[col.sector]);
+      if (!fecha && !sector) continue;
+      var hombres = col.hombres >= 0 ? capParseNum(r[col.hombres]) : 0;
+      var mujeres = col.mujeres >= 0 ? capParseNum(r[col.mujeres]) : 0;
+      var beneficiarios = col.beneficiarios >= 0 ? capParseNum(r[col.beneficiarios]) : (hombres + mujeres);
+      rows.push({
+        sector: sector,
+        fecha: fecha,
+        jefe: col.jefe >= 0 ? String(r[col.jefe] || '').trim() : '',
+        coordinador: col.coordinador >= 0 ? String(r[col.coordinador] || '').trim() : '',
+        tema: col.tema >= 0 ? String(r[col.tema] || '').trim() : '',
+        publico: col.publico >= 0 ? String(r[col.publico] || '').trim() : '',
+        lugar: col.lugar >= 0 ? String(r[col.lugar] || '').trim() : '',
+        subSector: col.subSector >= 0 ? String(r[col.subSector] || '').trim() : '',
+        cuadrante: col.cuadrante >= 0 ? String(r[col.cuadrante] || '').trim() : '',
+        hombres: hombres,
+        mujeres: mujeres,
+        beneficiarios: beneficiarios
+      });
+    }
+    return { capacitaciones: rows };
+  } catch (error) {
+    return { error: error.toString() };
+  }
+}
+
 function getAllData() {
   try {
     var jefes = getJefes();

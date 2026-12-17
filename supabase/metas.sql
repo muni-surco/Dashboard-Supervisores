@@ -34,7 +34,7 @@ GRANT EXECUTE ON FUNCTION public.get_cumplimiento_metas(TEXT) TO anon, authentic
 -- Los nombres de indicador deben coincidir exactamente con los del dashboard:
 --   1 · Incidencia delictiva
 --   2 · Puntos de riesgo
---   3 · Prevención y participación
+--   3 · Capacitaciones y participación   (alias legacy: '3 · Prevención y participación')
 --   4 · Operativos conjuntos
 --   5 · Patrullaje integrado
 --   6 · Metas operativas
