@@ -34,6 +34,9 @@
         <p>Seguridad Ciudadana</p>
       </div>
     </div>
+    <button type="button" class="sb-toggle" onclick="toggleSidebar()" aria-label="Expandir o contraer menú" title="Expandir o contraer menú">
+      <i data-lucide="chevrons-right" style="width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none"></i>
+    </button>
   </div>
 
   <div class="sb-sub">Evaluación</div>
@@ -381,21 +384,18 @@
     <div class="section-panel" id="panel-semaforo">
       <div class="section-header">
         <h2>Semáforo Comparativo</h2>
-        <p>Comparación relativa entre sectores por mes: verde = mejor tercio, amarillo = tercio medio, rojo = peor tercio.</p>
       </div>
       <div class="semaforo-legend">
         <span class="sema-legend-item"><span class="dot verde"></span> Mejor tercio</span>
         <span class="sema-legend-item"><span class="dot amarillo"></span> Tercio medio</span>
         <span class="sema-legend-item"><span class="dot rojo"></span> Peor tercio</span>
-        <span class="sema-legend-note">El color se compara entre sectores para el mes seleccionado.</span>
       </div>
       <div class="semaforo-toolbar">
         <label for="semaMes">Mes de evaluación</label>
         <select id="semaMes" class="tb-select" onchange="renderSemaforo()"></select>
       </div>
       <div class="card" style="margin-bottom: var(--s3);">
-        <div class="card-title">Promedio de las 5 metas por Sector <span class="sema-dir">mayor mejor</span></div>
-        <p style="font-size:var(--txs);color:var(--g5);margin:-6px 0 var(--s2);">Promedio del semáforo de los 5 indicadores (verde = 100, amarillo = 50, rojo = 0). El color es relativo entre sectores.</p>
+        <div class="card-title">Promedio de las 5 metas por Sector</div>
         <div class="semaforo-gauges" id="semaforoPromedio"></div>
       </div>
       <div class="semaforo-grid">

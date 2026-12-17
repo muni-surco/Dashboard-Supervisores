@@ -971,6 +971,9 @@ function semaforoStatus(values, v, lower){
 function statusColor(st){
   return st==='verde'?DS.success:st==='amarillo'?DS.warning:st==='rojo'?DS.danger:DS.g3;
 }
+function statusSymbol(st){
+  return st==='verde'?'circle':st==='amarillo'?'triangle':st==='rojo'?'diamond':'circle';
+}
 function ultimoMesCompleto(){
   var d=new Date();
   d.setDate(1);
@@ -1089,10 +1092,10 @@ function renderSemaforo(){
       textStyle:{fontFamily:ECH_FONT,color:DS.g7},
       tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:function(v){ return formatNum(v); }},
       grid:{left:8,right:48,top:8,bottom:8,containLabel:true},
-      xAxis:{type:'value',splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:10}},
-      yAxis:{type:'category',inverse:true,data:rows.map(function(r){ return r.id; }),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11}},
+      xAxis:{type:'value',splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11,color:DS.g7}},
+      yAxis:{type:'category',inverse:true,data:rows.map(function(r){ return r.id; }),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:12,color:DS.g7,interval:0}},
       series:[{type:'bar',barMaxWidth:18,
-        label:{show:true,position:'right',formatter:function(p){ return formatNum(p.value); },fontSize:10,color:DS.g7},
+        label:{show:true,position:'right',formatter:function(p){ return formatNum(p.value); },fontSize:11,color:DS.g7},
         data:data}]
     });
   });
@@ -1128,6 +1131,11 @@ function renderSemaforo(){
         '<text x="32" y="37" text-anchor="middle" font-size="14" font-weight="700" fill="'+DS.g7+'">'+(d.score===null?'—':d.score)+'</text>'+
       '</svg>'+
       '<span class="sema-gauge-label">'+d.id+'</span>'+
+      '<span class="sema-gauge-sub">'+
+        '<span class="sg-item"><span class="dot verde"></span>'+d.counts.verde+'</span>'+
+        '<span class="sg-item"><span class="dot amarillo"></span>'+d.counts.amarillo+'</span>'+
+        '<span class="sg-item"><span class="dot rojo"></span>'+d.counts.rojo+'</span>'+
+      '</span>'+
     '</div>';
   }).join('');
 }
@@ -1174,11 +1182,11 @@ function renderSemaforoHistorico(){
       textStyle:{fontFamily:ECH_FONT,color:DS.g7},
       tooltip:{trigger:'axis',valueFormatter:function(v){ return formatNum(v); }},
       grid:{left:8,right:16,top:10,bottom:8,containLabel:true},
-      xAxis:{type:'category',data:meses.map(formatMonthLabel),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:9}},
-      yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:9}},
-      series:[{type:'line',smooth:true,symbolSize:6,
+      xAxis:{type:'category',data:meses.map(formatMonthLabel),axisTick:{show:false},axisLine:{lineStyle:{color:'rgba(0,0,0,.1)'}},axisLabel:{fontSize:11,color:DS.g7}},
+      yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(0,0,0,.05)'}},axisLabel:{fontSize:11,color:DS.g7}},
+      series:[{type:'line',smooth:true,symbolSize:7,
         lineStyle:{color:DS.primary,width:2},
-        data:values.map(function(v,i){ return {value:v,itemStyle:{color:statusColor(statuses[i])}}; })}]
+        data:values.map(function(v,i){ return {value:v,symbol:statusSymbol(statuses[i]),itemStyle:{color:statusColor(statuses[i])}}; })}]
     });
   });
 }
@@ -1882,11 +1890,20 @@ function renderNuevasVistas(){
   setTimeout(resizeCharts,50);
 }
 
+function toggleSidebar(){ document.body.classList.toggle('sb-open'); }
+function initNavTitles(){
+  document.querySelectorAll('.nav-item').forEach(function(n){
+    var l=n.querySelector('.nav-label');
+    if(l){ var t=l.textContent.trim(); n.title=t; n.setAttribute('aria-label',t); }
+  });
+}
+
 function showPanel(id,el){
   document.querySelectorAll('.section-panel').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
   document.getElementById('panel-'+id).classList.add('active');
   el.classList.add('active');
+  if(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches)document.body.classList.remove('sb-open');
   if(id==='incidencias'||id==='capacitaciones'||id==='operativos')renderNuevasVistas();
   if(id==='incidencias'){
     applySubclas();
@@ -2161,6 +2178,7 @@ window.addEventListener('load',function(){
   setDefaultDates();
   supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   detectarRangoFechas();
+  initNavTitles();
   loadData();
   loadCapacitacionesSheet();
 });

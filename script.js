@@ -1098,11 +1098,21 @@ function renderComparativa(){
   }
 }
 
+function initNavTitles(){
+  document.querySelectorAll('.nav-item').forEach(function(n){
+    var l=n.querySelector('.nav-label');
+    var t=(l?l.textContent:n.textContent).trim();
+    if(t){ n.title=t; n.setAttribute('aria-label',t); }
+  });
+}
+function toggleSidebar(){ document.body.classList.toggle('sb-open'); }
+
 function showPanel(id,el){
   document.querySelectorAll('.section-panel').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
   document.getElementById('panel-'+id).classList.add('active');
   el.classList.add('active');
+  if(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches)document.body.classList.remove('sb-open');
   if(id==='comparativa')renderComparativa();
   if(id==='semaforo'){ renderSemaforo(); renderSemaforoHistorico(); }
   if(id==='metas')renderMetas();
@@ -1426,6 +1436,9 @@ function semaforoStatus(values, v, lower){
 function statusColor(st){
   return st==='verde'?DS.success:st==='amarillo'?DS.warning:st==='rojo'?DS.danger:DS.g3;
 }
+function statusPointStyle(st){
+  return st==='verde'?'circle':st==='amarillo'?'triangle':st==='rojo'?'rectRot':'circle';
+}
 function formatMonthLabel(value){
   var parts=String(value).slice(0,10).split('-');
   var date=new Date(Number(parts[0]),Number(parts[1])-1,1);
@@ -1548,8 +1561,8 @@ function renderSemaforo(){
       data:{labels:rows.map(function(r){ return r.id; }),
         datasets:[{label:ind.l,data:rows.map(function(r){ return r[ind.key]; }),backgroundColor:colors,borderRadius:4}]},
       options:{...chartDefaults(),indexAxis:'y',
-        scales:{x:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:10}}},
-                y:{grid:{display:false},ticks:{font:{size:11}}}}}
+        scales:{x:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:11},color:DS.g7}},
+                y:{grid:{display:false},ticks:{font:{size:12},color:DS.g7,autoSkip:false}}}}
     });
   });
 
@@ -1583,6 +1596,11 @@ function renderSemaforo(){
         '<text x="32" y="37" text-anchor="middle" font-size="14" font-weight="700" fill="'+DS.g7+'">'+(d.score===null?'—':d.score)+'</text>'+
       '</svg>'+
       '<span class="sema-gauge-label">'+d.id+'</span>'+
+      '<span class="sema-gauge-sub">'+
+        '<span class="sg-item"><span class="dot verde"></span>'+d.counts.verde+'</span>'+
+        '<span class="sg-item"><span class="dot amarillo"></span>'+d.counts.amarillo+'</span>'+
+        '<span class="sg-item"><span class="dot rojo"></span>'+d.counts.rojo+'</span>'+
+      '</span>'+
     '</div>';
   }).join('');
 }
@@ -1620,10 +1638,10 @@ function renderSemaforoHistorico(){
       type:'line',
       data:{labels:meses.map(formatMonthLabel),
         datasets:[{label:ind.l,data:values,borderColor:DS.primary,backgroundColor:'rgba(0,94,165,.08)',
-          pointBackgroundColor:statuses.map(statusColor),pointBorderColor:'#fff',pointRadius:4,pointHoverRadius:6,
+          pointBackgroundColor:statuses.map(statusColor),pointBorderColor:'#fff',pointStyle:statuses.map(statusPointStyle),pointRadius:5,pointHoverRadius:7,
           tension:.3,fill:true}]},
       options:{...chartDefaults(),
-        scales:{x:{grid:{display:false},ticks:{font:{size:9}}},y:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:9}}}}}
+        scales:{x:{grid:{display:false},ticks:{font:{size:11},color:DS.g7}},y:{beginAtZero:true,grid:{color:'rgba(0,0,0,.05)'},ticks:{font:{size:11},color:DS.g7}}}}
     });
   });
 }
@@ -1767,5 +1785,6 @@ function onFechaChange(){
 }
 
 window.addEventListener('load',function(){
+  initNavTitles();
   loadData('');
 });
